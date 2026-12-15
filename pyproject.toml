@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "light-manager-air"
-version = "1.3.0-beta.3"
+version = "1.4.0-beta.4"
 description = "Home Assistant custom integration for the Light Manager Air by jb media."
 readme = "README.md"
 authors = [{ name = "Mario Marx", email = "marioir@web.de" }]
