@@ -1,8 +1,24 @@
 import unittest
 from threading import Event
+from unittest.mock import Mock
 from time import sleep
 
-from custom_components.light_manager_air.lmair import LMAir
+from custom_components.light_manager_air.lmair import LMAir, _LMConnector
+
+
+class RadioSignalTestCase(unittest.TestCase):
+    def test_receive_supported_radio_signals(self):
+        connector = _LMConnector("http://example.invalid", "", "", "127.0.0.1")
+        connector.send = Mock(return_value=Mock(
+            status_code=200,
+            text="rfhm,111\rrfit,222\rrffs,333\rfske,444\runknown,555",
+        ))
+        self.assertEqual(connector.receive_radio_signals(), [
+            {"signal_type": "rfhm", "signal_code": "111"},
+            {"signal_type": "rfit", "signal_code": "222"},
+            {"signal_type": "rffs", "signal_code": "333"},
+            {"signal_type": "fske", "signal_code": "444"},
+        ])
 
 
 class MyTestCase(unittest.TestCase):
