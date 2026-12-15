@@ -1,3 +1,8 @@
+## 1.4.0-beta.4
+
+#### Added
+- Recognize incoming `fske` radio signals in the existing radio signal reception workflow.
+
 ## 1.4.0-beta.2
 
 #### Fixed
