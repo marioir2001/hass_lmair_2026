@@ -184,3 +184,27 @@ def test_health_diagnostics_track_failures_and_recovery():
         await c._async_update_data()
         assert c.health_error_count == 1 and c._health_failures == 0 and c.health_last_success >= old_time
     asyncio.run(run())
+
+
+def test_fixture_download_failure_retries_setup():
+    async def run():
+        names = load_classes()
+        class NotReady(Exception):
+            pass
+        def fail(_force):
+            raise ConnectionError('temporary fixture download failure')
+        manager = SimpleNamespace(load_fixtures=fail)
+        names['ConfigEntryNotReady'] = NotReady
+        names['LMAir'] = lambda *_args: manager
+        names['CONF_HOST'], names['CONF_USERNAME'], names['CONF_PASSWORD'] = 'host', 'username', 'password'
+        c = make_coordinator(names, manager)
+        c.entry.data = {'host': 'example.test', 'username': '', 'password': ''}
+        async def executor(fn, *args):
+            return fn(*args)
+        c.hass.async_add_executor_job = executor
+        try:
+            await c.async_setup()
+        except NotReady:
+            return
+        raise AssertionError('Temporary fixture failure must retry setup')
+    asyncio.run(run())
