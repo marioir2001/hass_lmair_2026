@@ -53,7 +53,7 @@ async def async_setup_entry(
             entities.append(LightManagerAirTemperatureSensor(coordinator, channel))
             
         # Add humidity sensor if value > 0
-        if channel.humidity != "" and channel.humidity > 0:
+        if channel.humidity is not None and channel.humidity > 0:
             entities.append(LightManagerAirHumiditySensor(coordinator, channel))
 
     async_add_entities(entities)
@@ -270,3 +270,4 @@ def _parse_radio_code(code: str | None) -> tuple[str | None, str | None]:
 
     protocol, raw_code = code.split("_", 1)
     return protocol.upper(), raw_code
+
