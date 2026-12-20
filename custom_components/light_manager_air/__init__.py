@@ -690,8 +690,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     added_devices = _added_device_labels_for_entry(hass, entry, lm_coordinator)
 
-    removed_entities = await _async_cleanup_removed_entities(hass, entry, lm_coordinator)
-    removed_devices = await _async_cleanup_removed_devices(hass, entry, lm_coordinator)
+    # The Air does not provide a completeness guarantee for config.xml.
+    # Never delete registry entries based only on a possibly partial response.
+    removed_entities: list[str] = []
+    removed_devices: list[str] = []
     sync_stats = {
         "added_entities": len(added_entities),
         "added_entities_list": added_entities,
