@@ -88,9 +88,11 @@ class LightManagerAirBaseEntity(ABC):
         """Set up the entity when added to hass."""
         self._update_marker_state()
 
-        self.hass.bus.async_listen(
-            DATA_UPDATE_EVENT,
-            self._handle_coordinator_update
+        self.async_on_remove(
+            self.hass.bus.async_listen(
+                DATA_UPDATE_EVENT,
+                self._handle_coordinator_update,
+            )
         )
 
         await super().async_added_to_hass()
@@ -192,3 +194,4 @@ class ToggleCommandMixin:
     async def async_toggle(self, **kwargs):
         """Toggle the entity."""
         await self._async_call_command(self.hass, command_name="toggle", command_index=self.COMMAND_TOGGLE)
+
