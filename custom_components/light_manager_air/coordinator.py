@@ -80,7 +80,8 @@ class UpdateHandler:
         if self._unsubscribe:
             return
 
-        update_interval = update_interval or self._default_interval
+        if not isinstance(update_interval, int) or update_interval <= 0:
+            update_interval = self._default_interval
 
         self._unsubscribe = async_track_time_interval(
             self._hass,
