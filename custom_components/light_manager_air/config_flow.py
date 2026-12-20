@@ -7,6 +7,7 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.const import CONF_HOST, CONF_USERNAME, CONF_PASSWORD
 from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig
 from packaging import version
@@ -107,10 +108,14 @@ class LightManagerAirConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                                     },
                                     options={CONF_ENABLE_RADIO_BUS: True}
                                 )
+                            except AbortFlow:
+                                raise
                             except Exception as entry_err:
                                 _LOGGER.error(f"Error creating entry: {entry_err}")
                                 _LOGGER.debug(f"Entry creation error details: {traceback.format_exc()}")
                                 flow_error = {"base": "entry_error"}
+                    except AbortFlow:
+                        raise
                     except ConnectionError as conn_err:
                         _LOGGER.error(f"Connection error: {conn_err}")
                         flow_error = {"base": "cannot_connect"}
@@ -118,6 +123,8 @@ class LightManagerAirConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         _LOGGER.error(f"Setup error: {setup_err}")
                         _LOGGER.debug(f"Setup error details: {traceback.format_exc()}")
                         flow_error = {"base": "unknown"}
+            except AbortFlow:
+                raise
             except Exception as process_err:
                 _LOGGER.error(f"Error processing user input: {process_err}")
                 _LOGGER.debug(f"Processing error details: {traceback.format_exc()}")
