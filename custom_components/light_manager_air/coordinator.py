@@ -197,10 +197,15 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
             self.markers = await self.hass.async_add_executor_job(
                 self.light_manager.load_markers
             )
-            # Update weather data
-            self.weather_channels = await self.hass.async_add_executor_job(
-                self.light_manager.load_weather_channels
-            )
+            # Weather failures must not mark the hub offline when marker access works.
+            try:
+                self.weather_channels = await self.hass.async_add_executor_job(
+                    self.light_manager.load_weather_channels
+                )
+            except ConnectionError as err:
+                if not self._update_handlers["weather"]._failed:
+                    _LOGGER.warning("Light Manager Air weather_channels polling failed: %s", err)
+                    self._update_handlers["weather"]._failed = True
 
             self.hass.bus.async_fire(DATA_UPDATE_EVENT, {
                 "device_id": self.device_id
