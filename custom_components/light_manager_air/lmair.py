@@ -133,7 +133,9 @@ class _LMConnector:
             else:
                 response = requests.post(self._lm_url + path, data=cmd, auth=auth, timeout=timeout_seconds)
         except Exception as e:
-            if retry:
+            # A POST may already have executed even if its response was lost.
+            # ConnectTimeout is safe to retry because the connection was not established.
+            if retry and (not cmd or isinstance(e, requests.exceptions.ConnectTimeout)):
                 return self.send(path, cmd, False, check_response, timeout)
             raise ConnectionError("No answer from light manager air") from e
 
@@ -697,3 +699,4 @@ class LMAir(_LMFixture):
         :param command: Command to send (e.g., 'typ,it,did,0996,aid,215,acmd,0,seq,6').
         """
         LMCommand(self._connector, name="custom_command", cmd=command).call()
+
