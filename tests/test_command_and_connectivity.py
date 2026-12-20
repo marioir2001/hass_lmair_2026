@@ -75,3 +75,10 @@ def test_error_diagnostics_show_exception_type_without_details():
             assert 'sensitive details' not in str(err)
         else:
             raise AssertionError('Expected connection error')
+
+
+def test_kerui_radio_prefix_is_forwarded():
+    connector = lmair._LMConnector('http://example.test', '', '', adapter_ip='127.0.0.1')
+    response = Mock(status_code=200, text='rfke,ABC123')
+    with patch.object(connector, 'send', return_value=response):
+        assert connector.receive_radio_signals() == [{'signal_type': 'rfke', 'signal_code': 'ABC123'}]
