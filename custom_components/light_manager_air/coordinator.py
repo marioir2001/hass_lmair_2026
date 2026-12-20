@@ -44,15 +44,30 @@ class UpdateHandler:
         self._unsubscribe = None
         self._updating = False
         self._failed = False
+        self.attempts = 0
+        self.successes = 0
+        self.failures = 0
+        self.last_success = None
+        self.last_failure = None
+        self.last_failure_type = None
+        self.last_result_count = None
+        self.skipped_overlaps = 0
 
     async def _handle_update(self, _now=None):
         """Handle the update."""
-        if self._coordinator.light_manager and not self._updating:
+        if self._updating:
+            self.skipped_overlaps += 1
+            return
+        if self._coordinator.light_manager:
             self._updating = True
+            self.attempts += 1
             try:
                 # Dynamically call the corresponding method
                 update_method = getattr(self._coordinator.light_manager, f"load_{self._update_type}")
                 result = await self._coordinator.async_fetch(self._update_type, update_method)
+                self.successes += 1
+                self.last_success = datetime.now(timezone.utc).isoformat()
+                self.last_result_count = len(result)
                 if self._failed:
                     _LOGGER.info("Light Manager Air %s polling recovered", self._update_type)
                     self._failed = False
@@ -70,6 +85,9 @@ class UpdateHandler:
                     })
 
             except ConnectionError as err:
+                self.failures += 1
+                self.last_failure = datetime.now(timezone.utc).isoformat()
+                self.last_failure_type = type(err.__cause__ or err).__name__
                 if not self._failed:
                     _LOGGER.warning("Light Manager Air %s polling failed: %s", self._update_type, err)
                     self._failed = True
