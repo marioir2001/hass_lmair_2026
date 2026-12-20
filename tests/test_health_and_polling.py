@@ -1,6 +1,6 @@
 import ast
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -16,7 +16,7 @@ def load_classes():
             self.hass = hass
             self.last_update_success = True
             self.interval = update_interval
-    names = {'asyncio': asyncio, 'timedelta': timedelta, 'DataUpdateCoordinator': Base, 'HomeAssistant': object, 'ConfigEntry': object, 'UpdateFailed': RuntimeError, '_LOGGER': Mock(), 'DOMAIN': 'lma', 'DATA_UPDATE_EVENT': 'update', 'RADIO_SIGNAL_EVENT': 'radio', 'DEFAULT_RADIO_POLLING_INTERVAL': 2000, 'DEFAULT_MARKER_UPDATE_INTERVAL': 5000, 'DEFAULT_WEATHER_UPDATE_INTERVAL': 30000, 'CONF_ENABLE_RADIO_BUS': 'radio', 'CONF_ENABLE_MARKER_UPDATES': 'marker', 'CONF_ENABLE_WEATHER_UPDATES': 'weather'}
+    names = {'datetime': datetime, 'timezone': timezone, 'asyncio': asyncio, 'timedelta': timedelta, 'DataUpdateCoordinator': Base, 'HomeAssistant': object, 'ConfigEntry': object, 'UpdateFailed': RuntimeError, '_LOGGER': Mock(), 'DOMAIN': 'lma', 'DATA_UPDATE_EVENT': 'update', 'RADIO_SIGNAL_EVENT': 'radio', 'DEFAULT_RADIO_POLLING_INTERVAL': 2000, 'DEFAULT_MARKER_UPDATE_INTERVAL': 5000, 'DEFAULT_WEATHER_UPDATE_INTERVAL': 30000, 'CONF_ENABLE_RADIO_BUS': 'radio', 'CONF_ENABLE_MARKER_UPDATES': 'marker', 'CONF_ENABLE_WEATHER_UPDATES': 'weather'}
     exec(compile(ast.Module(body=classes, type_ignores=[]), '<test>', 'exec'), names)
     return names
 
@@ -140,3 +140,47 @@ def test_health_sensor_registers_and_removes_listener():
     asyncio.run(sensor.async_added_to_hass())
     sensor._coordinator.async_add_listener.assert_called_once_with(sensor.async_write_ha_state)
     sensor.async_on_remove.assert_called_once_with(remove)
+
+
+def test_polling_recovers_after_outage_with_concurrent_requests():
+    async def run():
+        names = load_classes()
+        offline = [True]
+        def markers():
+            if offline[0]:
+                raise ConnectionError('offline')
+            return ['marker']
+        def radio():
+            if offline[0]:
+                raise ConnectionError('offline')
+            return [{'signal_type': 'rf', 'signal_code': '123'}]
+        c = make_coordinator(names, SimpleNamespace(load_markers=markers, load_radio_signals=radio))
+        await asyncio.gather(c._update_handlers['markers']._handle_update(), c._update_handlers['radio']._handle_update())
+        assert c._update_handlers['markers']._failed and c._update_handlers['radio']._failed
+        offline[0] = False
+        await asyncio.gather(c._update_handlers['markers']._handle_update(), c._update_handlers['radio']._handle_update(), c.async_fetch('markers', markers))
+        assert c.markers == ['marker']
+        assert not c._update_handlers['markers']._failed and not c._update_handlers['radio']._failed
+        assert any(call.args[0] == 'radio' and call.args[1] == {'code': 'rf_123'} for call in c.hass.bus.async_fire.call_args_list)
+    asyncio.run(run())
+
+
+def test_health_diagnostics_track_failures_and_recovery():
+    async def run():
+        names = load_classes()
+        offline = [False]
+        def markers():
+            if offline[0]:
+                raise ConnectionError('offline')
+            return []
+        c = make_coordinator(names, SimpleNamespace(load_markers=markers, load_weather_channels=lambda: []))
+        await c._async_update_data()
+        assert c.health_last_success is not None and c.health_error_count == 0
+        old_time = c.health_last_success
+        offline[0] = True
+        await c._async_update_data()
+        assert c.health_error_count == 1 and c._health_failures == 1 and c.health_last_success == old_time
+        offline[0] = False
+        await c._async_update_data()
+        assert c.health_error_count == 1 and c._health_failures == 0 and c.health_last_success >= old_time
+    asyncio.run(run())
