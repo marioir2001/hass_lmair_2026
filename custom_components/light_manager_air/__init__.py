@@ -491,6 +491,19 @@ async def _async_cleanup_removed_entities(
         # keeps the same zone/actuator based unique ID.
         if (entity_entry.domain, entity_entry.unique_id) in expected:
             continue
+        # Marker and weather availability reflects live data, not the XML
+        # configuration. Missing samples must not delete registry entries.
+        dynamic_prefixes = {
+            "switch": (f"{coordinator.device_id}_marker_",),
+            "sensor": (f"{coordinator.device_id}_temperature_", f"{coordinator.device_id}_humidity_"),
+            "weather": (f"{coordinator.device_id}_weather_",),
+        }
+        if any(
+            entity_entry.unique_id.startswith(prefix)
+            and entity_entry.unique_id[len(prefix):].isdigit()
+            for prefix in dynamic_prefixes.get(entity_entry.domain, ())
+        ):
+            continue
         device_name = None
         if entity_entry.device_id:
             device = dr.async_get(hass).async_get(entity_entry.device_id)
