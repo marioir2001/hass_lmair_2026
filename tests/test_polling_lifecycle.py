@@ -32,6 +32,9 @@ def test_overlapping_poll_is_skipped_and_later_poll_runs():
 
         hass = SimpleNamespace(async_add_executor_job=executor, bus=SimpleNamespace(async_fire=Mock()))
         coordinator = SimpleNamespace(light_manager=SimpleNamespace(load_markers=load), device_id="device")
+        async def fetch(_kind, fn):
+            return await hass.async_add_executor_job(fn)
+        coordinator.async_fetch = fetch
         handler = load_handler()(hass, coordinator, "markers", 5000)
         first = asyncio.create_task(handler._handle_update())
         await started.wait()
@@ -59,6 +62,9 @@ def test_retry_after_connection_error():
 
         hass = SimpleNamespace(async_add_executor_job=executor, bus=SimpleNamespace(async_fire=Mock()))
         coordinator = SimpleNamespace(light_manager=SimpleNamespace(load_markers=lambda: []), device_id="device")
+        async def fetch(_kind, fn):
+            return await hass.async_add_executor_job(fn)
+        coordinator.async_fetch = fetch
         handler = load_handler()(hass, coordinator, "markers", 5000)
         await handler._handle_update()
         await handler._handle_update()
@@ -77,6 +83,9 @@ def test_repeated_failures_log_once_and_recovery_is_logged():
         fail = [True]
         hass = SimpleNamespace(async_add_executor_job=executor, bus=SimpleNamespace(async_fire=Mock()))
         coordinator = SimpleNamespace(light_manager=SimpleNamespace(load_markers=lambda: []), device_id='device')
+        async def fetch(_kind, fn):
+            return await hass.async_add_executor_job(fn)
+        coordinator.async_fetch = fetch
         handler_class = load_handler()
         logger = handler_class._handle_update.__globals__['_LOGGER']
         handler = handler_class(hass, coordinator, 'markers', 5000)
