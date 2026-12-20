@@ -164,12 +164,11 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
             self.light_manager = await self.hass.async_add_executor_job(
                 LMAir, url, username, password
             )
-        except ConnectionError as e:
-            raise ConfigEntryNotReady(e)
-
-        self.zones, self.scenes = await self.hass.async_add_executor_job(
-            self.light_manager.load_fixtures, True
-        )
+            self.zones, self.scenes = await self.hass.async_add_executor_job(
+                self.light_manager.load_fixtures, True
+            )
+        except ConnectionError as err:
+            raise ConfigEntryNotReady(err) from err
 
         device_registry = dr.async_get(self.hass)
         self._device_info = {
