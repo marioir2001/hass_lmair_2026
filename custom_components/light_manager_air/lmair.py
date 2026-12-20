@@ -45,6 +45,9 @@ class _LMConnector:
 
         response = self.send(self.POLL_ENDPOINT, check_response=False, timeout=timeout)
 
+        if response.status_code not in (200, 204):
+            raise ConnectionError(f"Radio polling failed with HTTP {response.status_code}")
+
         if response.status_code == 200:
             data = response.text.strip()
             if data:
@@ -418,27 +421,27 @@ class LMWeatherChannel(_LMFixture):
     @property
     def temperature(self) -> Optional[float]:
         """Return the temperature in °C."""
-        return float(self._temperature) if self._temperature else None
+        return float(self._temperature) if self._temperature is not None and self._temperature != "" else None
 
     @property
     def humidity(self) -> Optional[int]:
         """Return the humidity in %."""
-        return int(self._humidity) if self._humidity else None
+        return int(self._humidity) if self._humidity is not None and self._humidity != "" else None
 
     @property
     def wind_speed(self) -> Optional[float]:
         """Return the wind speed in km/h."""
-        return float(self._wind_speed) if self._wind_speed else None
+        return float(self._wind_speed) if self._wind_speed is not None and self._wind_speed != "" else None
 
     @property
     def wind_direction(self) -> Optional[int]:
         """Return the wind direction in degrees."""
-        return int(self._wind_direction) if self._wind_direction else None
+        return int(self._wind_direction) if self._wind_direction is not None and self._wind_direction != "" else None
 
     @property
     def rain(self) -> Optional[float]:
         """Return the rain amount in mm."""
-        return float(self._rain) if self._rain else None
+        return float(self._rain) if self._rain is not None and self._rain != "" else None
 
     @property
     def weather_id(self) -> Optional[int]:
@@ -687,7 +690,8 @@ class LMAir(_LMFixture):
         for channel_key in channel_keys:
             channel_data = weather_data[channel_key]
             # Only add channels that have a non-empty temperature value
-            if channel_data.get("temperature") and channel_data["temperature"].strip():
+            temperature = channel_data.get("temperature")
+            if temperature is not None and str(temperature).strip():
                 channel_id = int(channel_key.replace("channel", ""))
                 channels.append(LMWeatherChannel(channel_id, channel_data))
 
