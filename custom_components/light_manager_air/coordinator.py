@@ -1,4 +1,5 @@
 """DataUpdateCoordinator for Light Manager Air."""
+import asyncio
 import logging
 from datetime import timedelta
 
@@ -51,7 +52,7 @@ class UpdateHandler:
             try:
                 # Dynamically call the corresponding method
                 update_method = getattr(self._coordinator.light_manager, f"load_{self._update_type}")
-                result = await self._hass.async_add_executor_job(update_method)
+                result = await self._coordinator.async_fetch(self._update_type, update_method)
                 if self._failed:
                     _LOGGER.info("Light Manager Air %s polling recovered", self._update_type)
                     self._failed = False
@@ -107,7 +108,7 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
             hass,
             _LOGGER,
             name=DOMAIN,
-            update_interval=timedelta(seconds=30),
+            update_interval=timedelta(seconds=60),
         )
         self.entry = entry
         self.device_id = None
@@ -117,6 +118,9 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
         self.markers = []
         self.weather_channels = []
         self._device_info = None
+        self._fetch_tasks = {}
+        self._health_failures = 0
+        self._health_has_success = False
 
         self._update_handlers = {
             "radio": UpdateHandler(hass, self, "radio_signals", DEFAULT_RADIO_POLLING_INTERVAL),
@@ -191,27 +195,41 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
         """Return device info."""
         return self._device_info
 
+    async def async_fetch(self, update_type, update_method):
+        """Share an in-flight request between periodic and requested updates."""
+        task = self._fetch_tasks.get(update_type)
+        if task is None:
+            async def fetch():
+                try:
+                    return await self.hass.async_add_executor_job(update_method)
+                finally:
+                    self._fetch_tasks.pop(update_type, None)
+
+            task = self.hass.async_create_task(fetch())
+            self._fetch_tasks[update_type] = task
+        return await asyncio.shield(task)
+
     async def _async_update_data(self):
-        """Fetch data from Light Manager Air."""
+        """Refresh hub health and initial weather data."""
         try:
-            # Update marker states
-            self.markers = await self.hass.async_add_executor_job(
-                self.light_manager.load_markers
-            )
-            # Weather failures must not mark the hub offline when marker access works.
+            self.markers = await self.async_fetch("markers", self.light_manager.load_markers)
+        except ConnectionError as err:
+            self._health_failures += 1
+            if not self._health_has_success or self._health_failures >= 3:
+                raise UpdateFailed(err) from err
+            return
+
+        first_success = not self._health_has_success
+        self._health_has_success = True
+        self._health_failures = 0
+        if first_success:
             try:
-                self.weather_channels = await self.hass.async_add_executor_job(
-                    self.light_manager.load_weather_channels
+                self.weather_channels = await self.async_fetch(
+                    "weather_channels", self.light_manager.load_weather_channels
                 )
             except ConnectionError as err:
                 if not self._update_handlers["weather"]._failed:
                     _LOGGER.warning("Light Manager Air weather_channels polling failed: %s", err)
                     self._update_handlers["weather"]._failed = True
 
-            self.hass.bus.async_fire(DATA_UPDATE_EVENT, {
-                "device_id": self.device_id
-            })
-            
-        except ConnectionError as e:
-            raise UpdateFailed(e)
-
+        self.hass.bus.async_fire(DATA_UPDATE_EVENT, {"device_id": self.device_id})
