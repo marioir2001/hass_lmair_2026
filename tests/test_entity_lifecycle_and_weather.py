@@ -35,8 +35,8 @@ def test_missing_humidity_does_not_raise():
         assert matches
         for node in matches:
             expr = compile(ast.Expression(node.test), '<condition>', 'eval')
-            assert eval(expr, {'channel': SimpleNamespace(humidity=None)}) is False
-            assert eval(expr, {'channel': SimpleNamespace(humidity=50)}) is True
+            assert eval(expr, {'channel': SimpleNamespace(humidity=None), 'humidity_key': ('humidity', 1), 'added_channels': set()}) is False
+            assert eval(expr, {'channel': SimpleNamespace(humidity=50), 'humidity_key': ('humidity', 1), 'added_channels': set()}) is True
 
 
 def test_missing_dynamic_data_does_not_delete_registry_entries():
