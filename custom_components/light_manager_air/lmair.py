@@ -342,9 +342,17 @@ class LMCommand(_LMFixture):
         else:
             cmd_dict = dict(self._cmd)
 
-        _LOGGER.debug("LMCommand '%s': sending %s", self._name, cmd_dict)
-        
-        self._connector.send("/control", cmd=cmd_dict, retry=True)
+        _LOGGER.debug("Sending Light Manager command: %s", self._name)
+        try:
+            self._connector.send("/control", cmd=cmd_dict, retry=True)
+        except ConnectionError as err:
+            _LOGGER.warning(
+                "Light Manager command failed: %s (%s)",
+                self._name,
+                type(err.__cause__ or err).__name__,
+            )
+            raise
+        _LOGGER.debug("Light Manager acknowledged command: %s", self._name)
 
 
 class LMActuator(_LMCommandContainer):
