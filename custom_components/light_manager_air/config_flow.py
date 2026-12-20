@@ -63,7 +63,7 @@ class LightManagerAirConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             # Continue with an empty options list
 
         if user_input:
-            _LOGGER.debug(f"Processing user input: {user_input}")
+            _LOGGER.debug("Processing connection settings")
             try:
                 host = user_input.get(CONF_HOST, "").strip()
                 username = user_input.get(CONF_USERNAME, "")
