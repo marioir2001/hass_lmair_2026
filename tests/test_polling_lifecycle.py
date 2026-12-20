@@ -1,0 +1,67 @@
+"""Tests for periodic polling lifecycle."""
+import ast
+import asyncio
+from datetime import timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+
+def load_handler():
+    source = (Path(__file__).resolve().parents[1] / "custom_components" / "light_manager_air" / "coordinator.py").read_text()
+    tree = ast.parse(source)
+    handler = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "UpdateHandler")
+    namespace = {"timedelta": timedelta, "RADIO_SIGNAL_EVENT": "radio_signal", "DATA_UPDATE_EVENT": "update"}
+    exec(compile(ast.Module(body=[handler], type_ignores=[]), "<handler>", "exec"), namespace)
+    return namespace["UpdateHandler"]
+
+
+def test_overlapping_poll_is_skipped_and_later_poll_runs():
+    async def scenario():
+        started, release = asyncio.Event(), asyncio.Event()
+        calls = []
+
+        def load():
+            return ["marker"]
+
+        async def executor(fn):
+            calls.append(fn)
+            started.set()
+            await release.wait()
+            return fn()
+
+        hass = SimpleNamespace(async_add_executor_job=executor, bus=SimpleNamespace(async_fire=Mock()))
+        coordinator = SimpleNamespace(light_manager=SimpleNamespace(load_markers=load), device_id="device")
+        handler = load_handler()(hass, coordinator, "markers", 5000)
+        first = asyncio.create_task(handler._handle_update())
+        await started.wait()
+        await handler._handle_update()
+        assert len(calls) == 1
+        release.set()
+        await first
+        await handler._handle_update()
+        assert len(calls) == 2
+        assert coordinator.markers == ["marker"]
+
+    asyncio.run(scenario())
+
+
+def test_retry_after_connection_error():
+    async def scenario():
+        calls = 0
+
+        async def executor(fn):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise ConnectionError("offline")
+            return []
+
+        hass = SimpleNamespace(async_add_executor_job=executor, bus=SimpleNamespace(async_fire=Mock()))
+        coordinator = SimpleNamespace(light_manager=SimpleNamespace(load_markers=lambda: []), device_id="device")
+        handler = load_handler()(hass, coordinator, "markers", 5000)
+        await handler._handle_update()
+        await handler._handle_update()
+        assert calls == 2
+
+    asyncio.run(scenario())
