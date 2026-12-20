@@ -75,7 +75,12 @@ class LightManagerAirWeather(LightManagerAirBaseEntity, WeatherChannelMixin, Wea
         self._attr_native_pressure_unit = UnitOfPressure.HPA
         self._attr_native_wind_speed_unit = UnitOfSpeed.KILOMETERS_PER_HOUR
         self._attr_native_precipitation_unit = UnitOfPrecipitationDepth.MILLIMETERS
-        self._attr_condition = HA_CONDITION_MAP.get(channel.weather_id)
+
+    @property
+    def condition(self) -> str | None:
+        """Return the condition from the latest weather channel data."""
+        channel = self._get_weather_channel()
+        return HA_CONDITION_MAP.get(channel.weather_id) if channel else None
 
     @property
     def native_temperature(self) -> float | None:
