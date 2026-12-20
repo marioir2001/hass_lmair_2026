@@ -42,6 +42,7 @@ class UpdateHandler:
         self._default_interval = default_interval
         self._unsubscribe = None
         self._updating = False
+        self._failed = False
 
     async def _handle_update(self, _now=None):
         """Handle the update."""
@@ -51,7 +52,10 @@ class UpdateHandler:
                 # Dynamically call the corresponding method
                 update_method = getattr(self._coordinator.light_manager, f"load_{self._update_type}")
                 result = await self._hass.async_add_executor_job(update_method)
-                
+                if self._failed:
+                    _LOGGER.info("Light Manager Air %s polling recovered", self._update_type)
+                    self._failed = False
+
                 # Special handling for Radio Bus signals
                 if self._update_type == "radio_signals":
                     for signal in result:
@@ -64,8 +68,10 @@ class UpdateHandler:
                         "device_id": self._coordinator.device_id
                     })
 
-            except ConnectionError:
-                pass
+            except ConnectionError as err:
+                if not self._failed:
+                    _LOGGER.warning("Light Manager Air %s polling failed: %s", self._update_type, err)
+                    self._failed = True
             finally:
                 self._updating = False
 
@@ -202,3 +208,4 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
             
         except ConnectionError as e:
             raise UpdateFailed(e)
+
