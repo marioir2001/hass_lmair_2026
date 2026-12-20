@@ -43,7 +43,6 @@ from .const import (
 from .coordinator import LightManagerAirCoordinator, RADIO_SIGNAL_EVENT
 
 _LOGGER = logging.getLogger(__name__)
-_LOGGER.setLevel(logging.DEBUG)
 
 PLATFORMS = [
     Platform.LIGHT,
@@ -266,7 +265,7 @@ def _expected_entity_registry_keys(hass: HomeAssistant, coordinator: LightManage
         else:
             if channel.temperature != "":
                 expected.add(("sensor", f"{device_id}_temperature_{channel.channel_id}"))
-            if channel.humidity != "" and channel.humidity > 0:
+            if channel.humidity is not None and channel.humidity > 0:
                 expected.add(("sensor", f"{device_id}_humidity_{channel.channel_id}"))
 
     for zone in coordinator.zones:
@@ -345,7 +344,7 @@ def _expected_entity_labels(
         else:
             if channel.temperature != "":
                 labels[("sensor", f"{device_id}_temperature_{channel.channel_id}")] = f"Temperature {channel.channel_id}"
-            if channel.humidity != "" and channel.humidity > 0:
+            if channel.humidity is not None and channel.humidity > 0:
                 labels[("sensor", f"{device_id}_humidity_{channel.channel_id}")] = f"Humidity {channel.channel_id}"
 
     for zone in coordinator.zones:
@@ -961,3 +960,4 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     hass.services.async_remove(DOMAIN, service)
 
     return unload_ok
+
