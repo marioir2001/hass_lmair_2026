@@ -125,13 +125,13 @@ class _LMConnector:
         if self._username or self._password:
             auth = (self._username, self._password)
 
-        timeout = (timeout or _LMConnector.DEFAULT_TIMEOUT) / 1000
+        timeout_seconds = (timeout or _LMConnector.DEFAULT_TIMEOUT) / 1000
 
         try:
             if not cmd:
-                response = requests.get(self._lm_url + path, auth=auth, timeout=timeout)
+                response = requests.get(self._lm_url + path, auth=auth, timeout=timeout_seconds)
             else:
-                response = requests.post(self._lm_url + path, data=cmd, auth=auth, timeout=timeout)
+                response = requests.post(self._lm_url + path, data=cmd, auth=auth, timeout=timeout_seconds)
         except Exception as e:
             if retry:
                 return self.send(path, cmd, False, check_response, timeout)
