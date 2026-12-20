@@ -56,6 +56,10 @@ class _LMConnector:
                     if not line:
                         continue
 
+                    # Log only bounded protocol-like lines, and only at DEBUG level.
+                    if re.fullmatch(r"[A-Za-z0-9_,+.: -]{1,160}", line):
+                        _LOGGER.debug("Radio polling response: %s", line)
+
                     for identifier in self.RECEIVE_IDENTIFIERS:
                         if line.startswith(identifier):
                             signal = line.split(",")
@@ -140,7 +144,9 @@ class _LMConnector:
             # ConnectTimeout is safe to retry because the connection was not established.
             if retry and (not cmd or isinstance(e, requests.exceptions.ConnectTimeout)):
                 return self.send(path, cmd, False, check_response, timeout)
-            raise ConnectionError("No answer from light manager air") from e
+            raise ConnectionError(
+                f"No answer from light manager air ({type(e).__name__})"
+            ) from e
 
         if response.status_code == 401:
             raise ConnectionError("Wrong username or password!")
