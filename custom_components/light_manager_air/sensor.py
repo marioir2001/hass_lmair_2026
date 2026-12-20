@@ -149,6 +149,15 @@ class LightManagerAirConnectionStatusSensor(LightManagerAirDiagnosticSensor):
         """Initialize the connection status sensor."""
         super().__init__(coordinator, "connection_status", "connection_status", "mdi:lan-connect")
 
+    _attr_should_poll = False
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to health checks and release the listener on removal."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._coordinator.async_add_listener(self.async_write_ha_state)
+        )
+
     @property
     def native_value(self) -> str:
         """Return online/offline status."""
