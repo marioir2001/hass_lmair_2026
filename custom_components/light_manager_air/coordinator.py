@@ -41,10 +41,12 @@ class UpdateHandler:
         self._update_type = update_type
         self._default_interval = default_interval
         self._unsubscribe = None
+        self._updating = False
 
     async def _handle_update(self, _now=None):
         """Handle the update."""
-        if self._coordinator.light_manager:
+        if self._coordinator.light_manager and not self._updating:
+            self._updating = True
             try:
                 # Dynamically call the corresponding method
                 update_method = getattr(self._coordinator.light_manager, f"load_{self._update_type}")
@@ -64,6 +66,8 @@ class UpdateHandler:
 
             except ConnectionError:
                 pass
+            finally:
+                self._updating = False
 
     def start(self, update_interval=None):
         """Start periodic updates."""
@@ -112,8 +116,6 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
             "markers": UpdateHandler(hass, self, "markers", DEFAULT_MARKER_UPDATE_INTERVAL),
             "weather": UpdateHandler(hass, self, "weather_channels", DEFAULT_WEATHER_UPDATE_INTERVAL)
         }
-
-        self._start_enabled_update_handler()
 
     def _start_enabled_update_handler(self):
         """Start all enabled features."""
@@ -167,6 +169,10 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
         device = device_registry.async_get_or_create(config_entry_id=self.entry.entry_id, **self.device_info)
 
         self.device_id = device.id
+
+        for handler in self._update_handlers.values():
+            self.entry.async_on_unload(handler.stop)
+        self._start_enabled_update_handler()
 
         # Listen for options updates
         self.entry.async_on_unload(
