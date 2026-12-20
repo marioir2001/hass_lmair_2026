@@ -1,7 +1,7 @@
 """DataUpdateCoordinator for Light Manager Air."""
 import asyncio
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_USERNAME, CONF_PASSWORD
@@ -121,6 +121,8 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
         self._fetch_tasks = {}
         self._health_failures = 0
         self._health_has_success = False
+        self.health_last_success = None
+        self.health_error_count = 0
 
         self._update_handlers = {
             "radio": UpdateHandler(hass, self, "radio_signals", DEFAULT_RADIO_POLLING_INTERVAL),
@@ -215,6 +217,7 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
             self.markers = await self.async_fetch("markers", self.light_manager.load_markers)
         except ConnectionError as err:
             self._health_failures += 1
+            self.health_error_count += 1
             if not self._health_has_success or self._health_failures >= 3:
                 raise UpdateFailed(err) from err
             return
@@ -222,6 +225,7 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
         first_success = not self._health_has_success
         self._health_has_success = True
         self._health_failures = 0
+        self.health_last_success = datetime.now(timezone.utc)
         if first_success:
             try:
                 self.weather_channels = await self.async_fetch(
