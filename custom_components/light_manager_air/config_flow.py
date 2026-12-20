@@ -215,7 +215,7 @@ class LightManagerAirOptionsFlow(config_entries.OptionsFlow):
                         vol.Required(
                             CONF_RADIO_POLLING_INTERVAL,
                             default=current_radio_interval,
-                        ): vol.Coerce(int),
+                        ): vol.All(vol.Coerce(int), vol.Range(min=1)),
                         vol.Required(
                             CONF_ENABLE_MARKER_UPDATES,
                             default=current_marker_updates,
@@ -223,7 +223,7 @@ class LightManagerAirOptionsFlow(config_entries.OptionsFlow):
                         vol.Required(
                             CONF_MARKER_UPDATE_INTERVAL,
                             default=current_marker_interval,
-                        ): vol.Coerce(int),
+                        ): vol.All(vol.Coerce(int), vol.Range(min=1)),
                         vol.Required(
                             CONF_ENABLE_WEATHER_UPDATES,
                             default=current_weather_updates,
@@ -231,7 +231,7 @@ class LightManagerAirOptionsFlow(config_entries.OptionsFlow):
                         vol.Required(
                             CONF_WEATHER_UPDATE_INTERVAL,
                             default=current_weather_interval,
-                        ): vol.Coerce(int)
+                        ): vol.All(vol.Coerce(int), vol.Range(min=1))
                     }
                 ),
                 # Pass a properly typed None for the errors parameter
