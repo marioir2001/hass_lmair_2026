@@ -15,7 +15,7 @@ spec.loader.exec_module(lmair)
 def test_retry_preserves_configured_timeout():
     connector = lmair._LMConnector("http://example.test", "", "", adapter_ip="127.0.0.1")
     response = Mock(status_code=200, reason="OK")
-    with patch.object(lmair.requests, "post", side_effect=[requests.Timeout(), response]) as post:
+    with patch.object(lmair.requests, "post", side_effect=[requests.exceptions.ConnectTimeout(), response]) as post:
         assert connector.send("/control", cmd={"cmd": "x"}, retry=True, timeout=2500) is response
     assert [call.kwargs["timeout"] for call in post.call_args_list] == [2.5, 2.5]
 
@@ -23,6 +23,6 @@ def test_retry_preserves_configured_timeout():
 def test_retry_preserves_default_timeout():
     connector = lmair._LMConnector("http://example.test", "", "", adapter_ip="127.0.0.1")
     response = Mock(status_code=200, reason="OK")
-    with patch.object(lmair.requests, "post", side_effect=[requests.Timeout(), response]) as post:
+    with patch.object(lmair.requests, "post", side_effect=[requests.exceptions.ConnectTimeout(), response]) as post:
         connector.send("/control", cmd={"cmd": "x"}, retry=True)
     assert [call.kwargs["timeout"] for call in post.call_args_list] == [1, 1]
