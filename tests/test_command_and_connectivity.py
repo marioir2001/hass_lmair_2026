@@ -54,3 +54,24 @@ def test_numeric_weather_values_including_zero_are_supported():
     assert len(channels) == 1
     channel = channels[0]
     assert (channel.temperature, channel.humidity, channel.wind_speed, channel.wind_direction, channel.rain) == (0, 0, 0, 0, 0)
+
+
+def test_radio_diagnostics_log_protocol_lines_without_html():
+    connector = lmair._LMConnector('http://example.test', '', '', adapter_ip='127.0.0.1')
+    response = Mock(status_code=200, text='rfit,ABC123\runrecognized,TEST\r<html>private</html>')
+    with patch.object(connector, 'send', return_value=response), patch.object(lmair._LOGGER, 'debug') as debug:
+        signals = connector.receive_radio_signals()
+    assert signals == [{'signal_type': 'rfit', 'signal_code': 'ABC123'}]
+    assert [call.args[1] for call in debug.call_args_list] == ['rfit,ABC123', 'unrecognized,TEST']
+
+
+def test_error_diagnostics_show_exception_type_without_details():
+    connector = lmair._LMConnector('http://example.test', '', '', adapter_ip='127.0.0.1')
+    with patch.object(lmair.requests, 'get', side_effect=requests.exceptions.ReadTimeout('sensitive details')):
+        try:
+            connector.send('/poll.htm')
+        except ConnectionError as err:
+            assert 'ReadTimeout' in str(err)
+            assert 'sensitive details' not in str(err)
+        else:
+            raise AssertionError('Expected connection error')
