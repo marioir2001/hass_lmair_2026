@@ -176,6 +176,20 @@ class LightManagerAirConnectionStatusSensor(LightManagerAirDiagnosticSensor):
             "last_successful_check": self._coordinator.health_last_success,
             "failed_checks": self._coordinator.health_error_count,
             "consecutive_failed_checks": self._coordinator._health_failures,
+            "polling": {
+                name: {
+                    "enabled": handler._unsubscribe is not None,
+                    "attempts": handler.attempts,
+                    "successes": handler.successes,
+                    "failures": handler.failures,
+                    "last_success": handler.last_success,
+                    "last_failure": handler.last_failure,
+                    "last_failure_type": handler.last_failure_type,
+                    "last_result_count": handler.last_result_count,
+                    "skipped_overlaps": handler.skipped_overlaps,
+                }
+                for name, handler in self._coordinator._update_handlers.items()
+            },
         }
 
     @property
