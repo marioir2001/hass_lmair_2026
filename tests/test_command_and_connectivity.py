@@ -48,3 +48,19 @@ def test_weather_failure_keeps_hub_refresh_successful():
     assert obj.markers == ['marker'] and obj.weather_channels == ['previous']
     assert handler._failed
     obj.hass.bus.async_fire.assert_called_once()
+
+
+def test_marker_failure_reports_hub_refresh_failure():
+    tree = ast.parse((root / 'coordinator.py').read_text())
+    cls = next(x for x in tree.body if isinstance(x, ast.ClassDef) and x.name == 'LightManagerAirCoordinator')
+    fn = next(x for x in cls.body if isinstance(x, ast.AsyncFunctionDef) and x.name == '_async_update_data')
+    ns = {'_LOGGER': Mock(), 'UpdateFailed': RuntimeError, 'DATA_UPDATE_EVENT': 'update'}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), '<test>', 'exec'), ns)
+    async def executor(fn):
+        raise ConnectionError('hub unavailable')
+    obj = SimpleNamespace(light_manager=SimpleNamespace(load_markers=lambda: []), hass=SimpleNamespace(async_add_executor_job=executor))
+    try:
+        asyncio.run(ns['_async_update_data'](obj))
+    except RuntimeError:
+        return
+    raise AssertionError('Expected hub refresh failure')
