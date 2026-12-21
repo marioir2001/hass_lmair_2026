@@ -5,7 +5,8 @@
 - Start periodic polling after successful setup; discard late results and drain polling requests on unload.
 - Validate HTTP status codes and JSON shapes; tolerate malformed weather fields, mixed radio line endings and empty codes, and preserve explicit endpoint ports/schemes.
 - Extend feature diagnostics, avoid logging command payloads and HTTP response bodies, and guard legacy hardware tests behind explicit opt-in.
-- Add offline regression tests, including characterization of the original automatic cleanup with missing data. No release or Home Assistant deployment is included.
+- Check a second configuration response before automatic registry cleanup and preserve entries when live marker or weather samples are missing; preserve shared devices.
+- Add offline regression tests for cleanup, transport and recovery. No release or Home Assistant deployment is included.
 
 ## 1.4.0-beta.4
 

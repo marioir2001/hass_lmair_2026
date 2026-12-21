@@ -192,8 +192,13 @@ def _sync_summary_message(coordinator: LightManagerAirCoordinator, sync_stats: d
         lines.extend(_format_sync_list(removed_devices))
         lines.extend(["", "### Entfernte Entitäten"])
         lines.extend(_format_sync_list(removed_entities))
+    elif sync_stats.get("cleanup_skipped"):
+        lines.extend(["", "Bereinigung ausgesetzt: Die Konfiguration konnte nicht zuverlässig bestätigt werden. Bitte später erneut synchronisieren."])
     else:
         lines.extend(["", "Keine Änderungen gefunden. Alle Geräte entsprechen der aktuellen AirStudio-Konfiguration."])
+
+    if changed and sync_stats.get("cleanup_skipped"):
+        lines.extend(["", "Bereinigung ausgesetzt: Die Konfiguration konnte nicht zuverlässig bestätigt werden. Bitte später erneut synchronisieren."])
 
     lines.extend([
         "",
@@ -204,7 +209,7 @@ def _sync_summary_message(coordinator: LightManagerAirCoordinator, sync_stats: d
         f"**Marker:** {len(coordinator.markers)}",
         f"**Wetterkanäle:** {len(coordinator.weather_channels)}",
         "",
-        "Synchronisation erfolgreich abgeschlossen.",
+        "Synchronisation abgeschlossen; Bereinigung ausgesetzt." if sync_stats.get("cleanup_skipped") else "Synchronisation erfolgreich abgeschlossen.",
     ])
     return "\n".join(lines)
 
@@ -491,6 +496,16 @@ async def _async_cleanup_removed_entities(
         # keeps the same zone/actuator based unique ID.
         if (entity_entry.domain, entity_entry.unique_id) in expected:
             continue
+        # A missing live sample does not prove that the configured sensor was removed.
+        dynamic_prefixes = {
+            "switch": (f"{coordinator.device_id}_marker_",),
+            "sensor": (f"{coordinator.device_id}_temperature_", f"{coordinator.device_id}_humidity_"),
+            "weather": (f"{coordinator.device_id}_weather_",),
+        }
+        if any(entity_entry.unique_id.startswith(prefix)
+               and entity_entry.unique_id[len(prefix):].isdigit()
+               for prefix in dynamic_prefixes.get(entity_entry.domain, ())):
+            continue
         device_name = None
         if entity_entry.device_id:
             device = dr.async_get(hass).async_get(entity_entry.device_id)
@@ -599,6 +614,9 @@ async def _async_cleanup_removed_devices(
         if lmair_identifiers & expected_identifiers:
             continue
 
+        if set(device.config_entries) != {entry.entry_id}:
+            continue
+
         has_entities = any(
             entity_entry.device_id == device.id
             for entity_entry in entity_registry.entities.values()
@@ -616,6 +634,22 @@ async def _async_cleanup_removed_devices(
             ", ".join(removed),
         )
     return removed
+
+async def _async_cleanup_if_confirmed(hass, entry, coordinator):
+    """Only clean the registry after a second matching configuration read."""
+    try:
+        confirmed = await hass.async_add_executor_job(
+            coordinator.light_manager.configuration_matches_fresh_snapshot
+        )
+    except ConnectionError as err:
+        _LOGGER.warning("Light Manager Air cleanup skipped: configuration check failed: %s", err)
+        confirmed = False
+    if not confirmed:
+        _LOGGER.warning("Light Manager Air cleanup skipped: configuration could not be confirmed")
+        return [], [], True
+    entities = await _async_cleanup_removed_entities(hass, entry, coordinator)
+    devices = await _async_cleanup_removed_devices(hass, entry, coordinator)
+    return entities, devices, False
 
 CONFIG_SCHEMA = vol.Schema(
     {
@@ -677,9 +711,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     added_devices = _added_device_labels_for_entry(hass, entry, lm_coordinator)
 
-    removed_entities = await _async_cleanup_removed_entities(hass, entry, lm_coordinator)
-    removed_devices = await _async_cleanup_removed_devices(hass, entry, lm_coordinator)
+    removed_entities, removed_devices, cleanup_skipped = await _async_cleanup_if_confirmed(
+        hass, entry, lm_coordinator
+    )
     sync_stats = {
+        "cleanup_skipped": cleanup_skipped,
         "added_entities": len(added_entities),
         "added_entities_list": added_entities,
         "added_devices": len(added_devices),

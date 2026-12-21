@@ -727,6 +727,17 @@ class LMAir(_LMFixture):
         scenes = [LMCommand(self._connector, config=scene) for scene in self._config.findall("./lightscenes/scene")]
         return zones, scenes
 
+    def configuration_matches_fresh_snapshot(self) -> bool:
+        """Require matching independent, structurally plausible XML before cleanup."""
+        current = self._config
+        if current is None:
+            return False
+        zones = current.findall("./zone")
+        if not zones or any(not zone.findtext("./zonename") or zone.find("./actuators") is None for zone in zones):
+            return False
+        fresh = self._connector.load_config()
+        return ET.tostring(current, encoding="utf-8") == ET.tostring(fresh, encoding="utf-8")
+
     def load_marker_names(self, force_reload: bool = False) -> dict[int, str]:
         """Return cached marker names, refreshing them from the WebIF when requested.
 

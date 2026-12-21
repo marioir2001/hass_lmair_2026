@@ -193,6 +193,23 @@ def test_well_formed_empty_config_is_currently_interpreted_as_empty_fixtures():
     assert manager.load_fixtures(force_reload=True) == ([], [])
 
 
+def test_cleanup_configuration_confirmation_requires_two_matching_plausible_reads():
+    import xml.etree.ElementTree as ET
+
+    manager = object.__new__(lmair.LMAir)
+    xml = '<config><zone><zonename>Living</zonename><actuators/></zone></config>'
+    manager._config = ET.fromstring(xml)
+    manager._connector = SimpleNamespace(load_config=Mock(return_value=ET.fromstring(xml)))
+    assert manager.configuration_matches_fresh_snapshot()
+    manager._connector.load_config.assert_called_once()
+    manager._connector.load_config.return_value = ET.fromstring('<config/>')
+    assert not manager.configuration_matches_fresh_snapshot()
+    manager._config = ET.fromstring('<config/>')
+    assert not manager.configuration_matches_fresh_snapshot()
+    manager._config = ET.fromstring('<config><zone><zonename>Living</zonename></zone></config>')
+    assert not manager.configuration_matches_fresh_snapshot()
+
+
 def test_direct_connection_does_not_require_a_default_discovery_route():
     with patch.object(lmair._LMConnector, "_get_default_adapter_ip", side_effect=OSError("no default route")) as discover:
         c = lmair._LMConnector("http://air.test", "", "")

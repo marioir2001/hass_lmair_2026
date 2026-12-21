@@ -194,7 +194,7 @@ The integration compares the current Light Manager Air configuration with the ex
 
 After the synchronization has finished, a notification summarizes the result.
 
-The original automatic cleanup uses the data returned during setup. It cannot verify that a well-formed XML response is complete, and temporarily missing marker or weather samples may also be treated as removed. In these cases, existing Home Assistant registry entries can be removed on startup or synchronization. Check the Air's availability and keep a current Home Assistant backup before synchronizing.
+Before removing registry entries, the integration checks that two independently read configurations match and contain at least one structurally plausible zone. If the check fails, cleanup is skipped and reported; synchronize again later. Missing live marker or weather samples are not treated as proof of deletion, so their obsolete entities require manual removal. Shared device registry entries are preserved. An entirely empty configuration also requires manual cleanup. Two matching responses reduce the risk from transient errors but cannot prove that the Air returned a complete configuration.
 
 > **Note:** The Light Manager Air does not automatically notify Home Assistant when its configuration changes. Therefore, synchronization must be started manually after making changes in AirStudio.
 
