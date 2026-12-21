@@ -491,19 +491,6 @@ async def _async_cleanup_removed_entities(
         # keeps the same zone/actuator based unique ID.
         if (entity_entry.domain, entity_entry.unique_id) in expected:
             continue
-        # Marker and weather availability reflects live data, not the XML
-        # configuration. Missing samples must not delete registry entries.
-        dynamic_prefixes = {
-            "switch": (f"{coordinator.device_id}_marker_",),
-            "sensor": (f"{coordinator.device_id}_temperature_", f"{coordinator.device_id}_humidity_"),
-            "weather": (f"{coordinator.device_id}_weather_",),
-        }
-        if any(
-            entity_entry.unique_id.startswith(prefix)
-            and entity_entry.unique_id[len(prefix):].isdigit()
-            for prefix in dynamic_prefixes.get(entity_entry.domain, ())
-        ):
-            continue
         device_name = None
         if entity_entry.device_id:
             device = dr.async_get(hass).async_get(entity_entry.device_id)
@@ -690,10 +677,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     added_devices = _added_device_labels_for_entry(hass, entry, lm_coordinator)
 
-    # The Air does not provide a completeness guarantee for config.xml.
-    # Never delete registry entries based only on a possibly partial response.
-    removed_entities: list[str] = []
-    removed_devices: list[str] = []
+    removed_entities = await _async_cleanup_removed_entities(hass, entry, lm_coordinator)
+    removed_devices = await _async_cleanup_removed_devices(hass, entry, lm_coordinator)
     sync_stats = {
         "added_entities": len(added_entities),
         "added_entities_list": added_entities,
