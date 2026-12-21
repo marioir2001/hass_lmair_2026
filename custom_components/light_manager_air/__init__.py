@@ -829,7 +829,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 if selected is None:
                     raise HomeAssistantError(f"Command not found for {zone_name}/{actuator_name}")
                 await hass.async_add_executor_job(selected.call)
-                await coordinator.async_refresh()
+                await coordinator.async_refresh_after_command()
                 return
         raise HomeAssistantError(f"Actuator '{zone_name}/{actuator_name}' not found")
 
@@ -837,7 +837,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coordinator = _get_service_coordinator(call.data.get(ATTR_ENTRY_ID))
         payload = call.data[ATTR_PAYLOAD]
         await hass.async_add_executor_job(coordinator.light_manager.send_raw_command, payload)
-        await coordinator.async_refresh()
+        await coordinator.async_refresh_after_command()
 
     async def _async_handle_export_xml_service(call):
         coordinator = _get_service_coordinator(call.data.get(ATTR_ENTRY_ID))
@@ -943,6 +943,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    lm_coordinator._start_enabled_update_handler(initial=True)
 
     return True
 
@@ -950,6 +951,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
+        await hass.data[DOMAIN][entry.entry_id].async_stop()
         hass.data[DOMAIN].pop(entry.entry_id)
         entries = hass.data[DOMAIN].get("entries", set())
         entries.discard(entry.entry_id)

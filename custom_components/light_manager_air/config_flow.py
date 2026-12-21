@@ -102,7 +102,7 @@ class LightManagerAirConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                                 return self.async_create_entry(
                                     title=lm.mac_address,
                                     data={
-                                        CONF_HOST: lm.host, 
+                                        CONF_HOST: host,
                                         CONF_USERNAME: lm.username, 
                                         CONF_PASSWORD: lm.password
                                     },

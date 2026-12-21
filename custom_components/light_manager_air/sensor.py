@@ -187,6 +187,9 @@ class LightManagerAirConnectionStatusSensor(LightManagerAirDiagnosticSensor):
                     "last_failure_type": handler.last_failure_type,
                     "last_result_count": handler.last_result_count,
                     "skipped_overlaps": handler.skipped_overlaps,
+                    "skipped_backoff": handler.skipped_backoff,
+                    "consecutive_failures": handler.consecutive_failures,
+                    "discarded_updates": handler.discarded_updates,
                 }
                 for name, handler in self._coordinator._update_handlers.items()
             },

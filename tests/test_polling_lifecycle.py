@@ -1,6 +1,7 @@
 """Tests for periodic polling lifecycle."""
 import ast
 import asyncio
+from time import monotonic
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ def load_handler():
     source = (Path(__file__).resolve().parents[1] / "custom_components" / "light_manager_air" / "coordinator.py").read_text()
     tree = ast.parse(source)
     handler = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "UpdateHandler")
-    namespace = {"datetime": datetime, "timezone": timezone, "timedelta": timedelta, "RADIO_SIGNAL_EVENT": "radio_signal", "DATA_UPDATE_EVENT": "update", "_LOGGER": Mock()}
+    namespace = {"monotonic": monotonic, "datetime": datetime, "timezone": timezone, "timedelta": timedelta, "RADIO_SIGNAL_EVENT": "radio_signal", "DATA_UPDATE_EVENT": "update", "_LOGGER": Mock()}
     exec(compile(ast.Module(body=[handler], type_ignores=[]), "<handler>", "exec"), namespace)
     return namespace["UpdateHandler"]
 
@@ -93,6 +94,7 @@ def test_repeated_failures_log_once_and_recovery_is_logged():
         await handler._handle_update()
         assert logger.warning.call_count == 1
         fail[0] = False
+        handler._next_retry_at = 0.0
         await handler._handle_update()
         assert logger.info.call_count == 1
         fail[0] = True

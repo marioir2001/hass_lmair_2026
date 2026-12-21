@@ -1,9 +1,18 @@
 import unittest
+import importlib.util
+import os
+from pathlib import Path
 from threading import Event
 from unittest.mock import Mock
 from time import sleep
 
-from custom_components.light_manager_air.lmair import LMAir, _LMConnector
+spec = importlib.util.spec_from_file_location(
+    "lmair_legacy_test",
+    Path(__file__).resolve().parents[1] / "custom_components" / "light_manager_air" / "lmair.py",
+)
+lmair = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lmair)
+LMAir, _LMConnector = lmair.LMAir, lmair._LMConnector
 
 
 class RadioSignalTestCase(unittest.TestCase):
@@ -21,6 +30,10 @@ class RadioSignalTestCase(unittest.TestCase):
         ])
 
 
+@unittest.skipUnless(
+    os.environ.get("LMAIR_RUN_HARDWARE_TESTS") == "1",
+    "Requires an explicitly authorized test device; may operate physical actuators",
+)
 class MyTestCase(unittest.TestCase):
     device = None
 

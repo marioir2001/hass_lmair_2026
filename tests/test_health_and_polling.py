@@ -1,5 +1,6 @@
 import ast
 import asyncio
+from time import monotonic
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,7 +17,7 @@ def load_classes():
             self.hass = hass
             self.last_update_success = True
             self.interval = update_interval
-    names = {'datetime': datetime, 'timezone': timezone, 'asyncio': asyncio, 'timedelta': timedelta, 'DataUpdateCoordinator': Base, 'HomeAssistant': object, 'ConfigEntry': object, 'UpdateFailed': RuntimeError, '_LOGGER': Mock(), 'DOMAIN': 'lma', 'DATA_UPDATE_EVENT': 'update', 'RADIO_SIGNAL_EVENT': 'radio', 'DEFAULT_RADIO_POLLING_INTERVAL': 2000, 'DEFAULT_MARKER_UPDATE_INTERVAL': 5000, 'DEFAULT_WEATHER_UPDATE_INTERVAL': 30000, 'CONF_ENABLE_RADIO_BUS': 'radio', 'CONF_ENABLE_MARKER_UPDATES': 'marker', 'CONF_ENABLE_WEATHER_UPDATES': 'weather'}
+    names = {'monotonic': monotonic, 'datetime': datetime, 'timezone': timezone, 'asyncio': asyncio, 'timedelta': timedelta, 'DataUpdateCoordinator': Base, 'HomeAssistant': object, 'ConfigEntry': object, 'UpdateFailed': RuntimeError, '_LOGGER': Mock(), 'DOMAIN': 'lma', 'DATA_UPDATE_EVENT': 'update', 'RADIO_SIGNAL_EVENT': 'radio', 'DEFAULT_RADIO_POLLING_INTERVAL': 2000, 'DEFAULT_MARKER_UPDATE_INTERVAL': 5000, 'DEFAULT_WEATHER_UPDATE_INTERVAL': 30000, 'CONF_ENABLE_RADIO_BUS': 'radio', 'CONF_ENABLE_MARKER_UPDATES': 'marker', 'CONF_ENABLE_WEATHER_UPDATES': 'weather'}
     exec(compile(ast.Module(body=classes, type_ignores=[]), '<test>', 'exec'), names)
     return names
 

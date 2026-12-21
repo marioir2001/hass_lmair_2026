@@ -1,3 +1,12 @@
+## Unreleased — stability follow-up
+
+- Serialize connector requests, prioritize queued commands over polling, preserve command order and reject control POST redirects; keep timeout conversion and safe retry behavior.
+- Reuse recent marker poll results in periodic health checks, avoid duplicate startup reads, and back off failing feature polls with bounded recovery delays.
+- Start periodic polling after successful setup; discard late results and drain polling requests on unload.
+- Validate HTTP status codes and JSON shapes; tolerate malformed weather fields, mixed radio line endings and empty codes, and preserve explicit endpoint ports/schemes.
+- Extend feature diagnostics, avoid logging command payloads and HTTP response bodies, and guard legacy hardware tests behind explicit opt-in.
+- Add offline regression tests, including characterization of the original automatic cleanup with missing data. No release or Home Assistant deployment is included.
+
 ## 1.4.0-beta.4
 
 #### Added

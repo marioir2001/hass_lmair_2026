@@ -152,13 +152,15 @@ The Light Manager Air relies on polling for updates because it does not support 
 2. **Radio Signals**: Checks for 433 MHz and 868 MHz signals (Default: `2000 ms`).
 3. **Weather Updates**: Retrieves weather data from connected weather stations (Default: `30000 ms`).
 
-You can customize these intervals or disable each periodic update independently. The integration also performs a periodic connection check using marker data, even when marker updates are disabled:
+You can customize these intervals or disable each periodic update independently. The integration also performs a periodic connection check using marker data, even when marker updates are disabled. A recent, not-yet-consumed marker polling result is reused by the periodic health check; an acknowledged explicit command still requests fresh marker data. After initial setup, marker and weather timers do not immediately repeat successful startup reads.
 
 1. Navigate to **Settings** → **Devices & Services**.
 2. Locate the Light Manager Air integration and click **Options**.
 3. Set your desired intervals or disable polling by clearing the checkbox.
 
 ⚠️ **Warning**: Short intervals improve response times but may impact performance. Use default settings as a starting point and adjust based on your system's capabilities.
+
+HTTP requests made by a single connector are serialized. Pending control commands take precedence over queued polling requests and retain their arrival order. A request already in progress cannot be interrupted. A successful HTTP acknowledgement does not prove that the physical actuator moved. A control POST is retried only on a connection timeout before delivery, and redirects are not followed. Following two consecutive failed feature polls, polling backs off exponentially, up to 30 seconds for radio and 120 seconds for marker/weather polling (or the configured interval if longer), and resumes the normal interval after recovery. Radio traffic during an outage or backoff may be missed; protocol events are not deduplicated.
 
 ---
 
@@ -191,6 +193,8 @@ The integration compares the current Light Manager Air configuration with the ex
 - ✅ Keeps existing entity IDs whenever possible
 
 After the synchronization has finished, a notification summarizes the result.
+
+The original automatic cleanup uses the data returned during setup. It cannot verify that a well-formed XML response is complete, and temporarily missing marker or weather samples may also be treated as removed. In these cases, existing Home Assistant registry entries can be removed on startup or synchronization. Check the Air's availability and keep a current Home Assistant backup before synchronizing.
 
 > **Note:** The Light Manager Air does not automatically notify Home Assistant when its configuration changes. Therefore, synchronization must be started manually after making changes in AirStudio.
 
@@ -319,9 +323,9 @@ Available diagnostics:
 - Number of Scenes
 - Number of Markers
 
-The connection status entity includes `last_successful_check`, `failed_checks`, `consecutive_failed_checks`, and per-feature `polling` details for radio, markers, and weather. Polling details include attempt, success and failure counts, the most recent success and failure, the failure type, the result count, and skipped overlaps. Counters accumulate during the integration's current run; a previous failure does not necessarily mean that the connection is currently down. Timestamps are in UTC.
+The connection status entity includes `last_successful_check`, `failed_checks`, `consecutive_failed_checks`, and per-feature `polling` details for radio, markers, and weather. Polling details include attempt, success and failure counts, the most recent success and failure, the failure type, the result count, skipped overlaps, skipped backoff ticks, consecutive poll failures and discarded results from stopped timers. Counters accumulate during the integration's current run; a previous failure does not necessarily mean that the connection is currently down. Timestamps are in UTC.
 
-Following a successful connection, the health check reports the device offline after three consecutive failed checks and returns online when a check succeeds. A failed individual feature update is recorded separately and can recover independently.
+Following a successful connection, the health check reports the device offline after three consecutive failed checks and returns online when a check succeeds. A failed individual feature update is recorded separately and can recover independently. HTTP failures report the status code rather than the response body. Direct HTTP connections preserve explicitly configured schemes and ports and do not require a default route for discovery.
 
 Additionally, the currently processed XML configuration can be exported directly from Home Assistant for troubleshooting purposes.
 
@@ -431,3 +435,8 @@ light_manager_air:
 
 The complete release history is available in the
 [CHANGELOG](CHANGELOG.md).
+
+
+### Offline regression tests
+
+Install the development dependencies and run `python -m pytest tests`. The legacy hardware tests are skipped unless explicitly enabled by setting `LMAIR_RUN_HARDWARE_TESTS=1`; those tests can send physical actuator commands and must only be run with an authorized, isolated test device. Alternatively, with Python and `requests` available, run `python tests/run_offline.py` to execute the offline regression tests without pytest. This runner always disables the hardware tests. The isolated tests use mocked HTTP requests and Home Assistant stubs, not a live Home Assistant instance.
