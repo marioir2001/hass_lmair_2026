@@ -20,7 +20,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .base_entity import LightManagerAirBaseEntity
 from .const import DOMAIN, WEATHER_CHANNEL_NAME_TEMPLATE
-from .coordinator import LightManagerAirCoordinator, RADIO_SIGNAL_EVENT
+from .coordinator import DATA_UPDATE_EVENT, LightManagerAirCoordinator, RADIO_SIGNAL_EVENT
 from .weather import WeatherChannelMixin
 
 _LOGGER = logging.getLogger(__name__)
@@ -43,20 +43,31 @@ async def async_setup_entry(
         LightManagerAirCountSensor(coordinator, "marker_count", "markers", "mdi:bookmark-check-outline", lambda c: len(c.markers)),
     ]
 
-    for channel in coordinator.weather_channels:
-        # Skip channels that provide full weather data
-        if channel.weather_id:
-            continue
-            
-        # Add temperature sensor
-        if channel.temperature != "":
-            entities.append(LightManagerAirTemperatureSensor(coordinator, channel))
-            
-        # Add humidity sensor if value > 0
-        if channel.humidity != "" and channel.humidity > 0:
-            entities.append(LightManagerAirHumiditySensor(coordinator, channel))
-
     async_add_entities(entities)
+    added_channels: set[tuple[str, int]] = set()
+
+    @callback
+    def async_add_weather_sensors(event=None):
+        """Add sensors when weather channels first become available."""
+        if event is not None and event.data.get("device_id") != coordinator.device_id:
+            return
+        new_entities = []
+        for channel in coordinator.weather_channels:
+            if channel.weather_id:
+                continue
+            temperature_key = ("temperature", channel.channel_id)
+            if channel.temperature != "" and temperature_key not in added_channels:
+                new_entities.append(LightManagerAirTemperatureSensor(coordinator, channel))
+                added_channels.add(temperature_key)
+            humidity_key = ("humidity", channel.channel_id)
+            if channel.humidity is not None and channel.humidity > 0 and humidity_key not in added_channels:
+                new_entities.append(LightManagerAirHumiditySensor(coordinator, channel))
+                added_channels.add(humidity_key)
+        if new_entities:
+            async_add_entities(new_entities)
+
+    entry.async_on_unload(hass.bus.async_listen(DATA_UPDATE_EVENT, async_add_weather_sensors))
+    async_add_weather_sensors()
 
 class LightManagerAirTemperatureSensor(LightManagerAirBaseEntity, WeatherChannelMixin, SensorEntity):
     """Temperature sensor for Light Manager Air."""
@@ -148,6 +159,41 @@ class LightManagerAirConnectionStatusSensor(LightManagerAirDiagnosticSensor):
     def __init__(self, coordinator: LightManagerAirCoordinator) -> None:
         """Initialize the connection status sensor."""
         super().__init__(coordinator, "connection_status", "connection_status", "mdi:lan-connect")
+
+    _attr_should_poll = False
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to health checks and release the listener on removal."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._coordinator.async_add_listener(self.async_write_ha_state)
+        )
+
+    @property
+    def extra_state_attributes(self):
+        """Expose health-check diagnostics since the integration loaded."""
+        return {
+            "last_successful_check": self._coordinator.health_last_success,
+            "failed_checks": self._coordinator.health_error_count,
+            "consecutive_failed_checks": self._coordinator._health_failures,
+            "polling": {
+                name: {
+                    "enabled": handler._unsubscribe is not None,
+                    "attempts": handler.attempts,
+                    "successes": handler.successes,
+                    "failures": handler.failures,
+                    "last_success": handler.last_success,
+                    "last_failure": handler.last_failure,
+                    "last_failure_type": handler.last_failure_type,
+                    "last_result_count": handler.last_result_count,
+                    "skipped_overlaps": handler.skipped_overlaps,
+                    "skipped_backoff": handler.skipped_backoff,
+                    "consecutive_failures": handler.consecutive_failures,
+                    "discarded_updates": handler.discarded_updates,
+                }
+                for name, handler in self._coordinator._update_handlers.items()
+            },
+        }
 
     @property
     def native_value(self) -> str:
@@ -270,3 +316,4 @@ def _parse_radio_code(code: str | None) -> tuple[str | None, str | None]:
 
     protocol, raw_code = code.split("_", 1)
     return protocol.upper(), raw_code
+

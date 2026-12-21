@@ -13,7 +13,7 @@ from homeassistant.const import (
     UnitOfSpeed,
     UnitOfPrecipitationDepth,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
@@ -21,7 +21,7 @@ from .const import (
     WEATHER_CHANNEL_NAME_TEMPLATE,
     HA_CONDITION_MAP,
 )
-from .coordinator import LightManagerAirCoordinator
+from .coordinator import DATA_UPDATE_EVENT, LightManagerAirCoordinator
 from .base_entity import LightManagerAirBaseEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -34,14 +34,23 @@ async def async_setup_entry(
     """Set up Light Manager Air weather entities."""
     coordinator: LightManagerAirCoordinator = hass.data[DOMAIN][entry.entry_id]
 
-    entities = []
+    added_channels: set[int] = set()
 
-    for channel in coordinator.weather_channels:
-        # Only add weather entities for channels with weather_id
-        if channel.weather_id:
-            entities.append(LightManagerAirWeather(coordinator, channel))
-    
-    async_add_entities(entities)
+    @callback
+    def async_add_weather_entities(event=None):
+        """Add channels when weather data becomes available."""
+        if event is not None and event.data.get("device_id") != coordinator.device_id:
+            return
+        new_entities = []
+        for channel in coordinator.weather_channels:
+            if channel.weather_id and channel.channel_id not in added_channels:
+                new_entities.append(LightManagerAirWeather(coordinator, channel))
+                added_channels.add(channel.channel_id)
+        if new_entities:
+            async_add_entities(new_entities)
+
+    entry.async_on_unload(hass.bus.async_listen(DATA_UPDATE_EVENT, async_add_weather_entities))
+    async_add_weather_entities()
 
 class WeatherChannelMixin:
     """Mixin to handle weather channel access."""
@@ -75,7 +84,12 @@ class LightManagerAirWeather(LightManagerAirBaseEntity, WeatherChannelMixin, Wea
         self._attr_native_pressure_unit = UnitOfPressure.HPA
         self._attr_native_wind_speed_unit = UnitOfSpeed.KILOMETERS_PER_HOUR
         self._attr_native_precipitation_unit = UnitOfPrecipitationDepth.MILLIMETERS
-        self._attr_condition = HA_CONDITION_MAP.get(channel.weather_id)
+
+    @property
+    def condition(self) -> str | None:
+        """Return the condition from the latest weather channel data."""
+        channel = self._get_weather_channel()
+        return HA_CONDITION_MAP.get(channel.weather_id) if channel else None
 
     @property
     def native_temperature(self) -> float | None:

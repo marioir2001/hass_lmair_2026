@@ -102,7 +102,7 @@ class LightManagerAirCommandButton(ButtonEntity):
         """Press the button."""
         try:
             await self.hass.async_add_executor_job(self._command.call)
-            await self._coordinator.async_refresh()
+            await self._coordinator.async_refresh_after_command()
         except ConnectionError as exc:
             raise HomeAssistantError(exc) from exc
 
@@ -133,7 +133,7 @@ class LightManagerAirActuatorActionButton(ButtonEntity):
         """Press the button."""
         try:
             await self.hass.async_add_executor_job(self._command.call)
-            await self._coordinator.async_refresh()
+            await self._coordinator.async_refresh_after_command()
         except ConnectionError as exc:
             raise HomeAssistantError(exc) from exc
 
@@ -153,7 +153,7 @@ class LightManagerAirSceneButton(ButtonEntity):
         """Press the scene button."""
         try:
             await self.hass.async_add_executor_job(self._scene.call)
-            await self._coordinator.async_refresh()
+            await self._coordinator.async_refresh_after_command()
         except ConnectionError as exc:
             raise HomeAssistantError(exc) from exc
 

@@ -60,7 +60,7 @@ class LightManagerAirRemote(RemoteEntity):
         if command.startswith("raw:"):
             payload = command.split(":", 1)[1]
             await self.hass.async_add_executor_job(self._coordinator.light_manager.send_raw_command, payload)
-            await self._coordinator.async_refresh()
+            await self._coordinator.async_refresh_after_command()
             return
 
         if command.startswith("scene:"):
@@ -68,7 +68,7 @@ class LightManagerAirRemote(RemoteEntity):
             for scene in self._coordinator.scenes:
                 if scene.name.lower() == scene_name:
                     await self.hass.async_add_executor_job(scene.call)
-                    await self._coordinator.async_refresh()
+                    await self._coordinator.async_refresh_after_command()
                     return
             raise HomeAssistantError(f"Scene '{scene_name}' not found")
 
@@ -88,7 +88,7 @@ class LightManagerAirRemote(RemoteEntity):
                 for actuator_command in actuator.commands:
                     if actuator_command.name.lower() == command_name:
                         await self.hass.async_add_executor_job(actuator_command.call)
-                        await self._coordinator.async_refresh()
+                        await self._coordinator.async_refresh_after_command()
                         return
                 raise HomeAssistantError(f"Command '{parts[2]}' not found for {zone.name}/{actuator.name}")
         raise HomeAssistantError(f"Actuator '{parts[0]}/{parts[1]}' not found")

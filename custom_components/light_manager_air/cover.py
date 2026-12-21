@@ -1,4 +1,5 @@
 """Cover platform for Light Manager Air."""
+import asyncio
 import logging
 from typing import Optional, Any, Dict, cast
 from datetime import timedelta
@@ -102,6 +103,9 @@ class LightManagerAirCover(LightManagerAirBaseEntity, ToggleCommandMixin, CoverE
         self._tc = None
         self._unsubscribe_auto_updater = None
         self._custom_stop_logic = False
+        self._position_store_lock = coordinator.hass.data[DOMAIN].setdefault(
+            "cover_position_store_lock", asyncio.Lock()
+        )
         self._store = Store(
             coordinator.hass, 
             STORAGE_VERSION,
@@ -574,12 +578,14 @@ class LightManagerAirCover(LightManagerAirBaseEntity, ToggleCommandMixin, CoverE
             return
 
         try:
-            stored_data = await self._store.async_load() or {}
-            positions = stored_data.get("positions", {})
-            positions[self._unique_id] = self._tc.current_position()
-            await self._store.async_save({"positions": positions})
+            async with self._position_store_lock:
+                stored_data = await self._store.async_load() or {}
+                positions = stored_data.get("positions", {})
+                positions[self._unique_id] = self._tc.current_position()
+                await self._store.async_save({"positions": positions})
         except Exception as err:
             entity_id = self._external_entity_id if self._is_external else self.entity_id
             _LOGGER.error("Error saving position for %s: %s", entity_id, err)
+
 
 

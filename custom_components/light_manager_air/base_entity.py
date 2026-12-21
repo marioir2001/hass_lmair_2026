@@ -88,9 +88,11 @@ class LightManagerAirBaseEntity(ABC):
         """Set up the entity when added to hass."""
         self._update_marker_state()
 
-        self.hass.bus.async_listen(
-            DATA_UPDATE_EVENT,
-            self._handle_coordinator_update
+        self.async_on_remove(
+            self.hass.bus.async_listen(
+                DATA_UPDATE_EVENT,
+                self._handle_coordinator_update,
+            )
         )
 
         await super().async_added_to_hass()
@@ -117,12 +119,11 @@ class LightManagerAirBaseEntity(ABC):
 
         def _log_target(cmd, idx):
             _LOGGER.debug(
-                "Sending command for %s (%s): name='%s' index=%s payload=%s",
+                "Sending command for %s (%s): name='%s' index=%s",
                 getattr(self, "entity_id", "<unknown>"),
                 self._command_container.name,
                 cmd.name,
                 idx,
-                cmd.cmd,
             )
 
         # 1) Exact name match (case-insensitive)
@@ -132,7 +133,7 @@ class LightManagerAirBaseEntity(ABC):
                     try:
                         _log_target(cmd, idx)
                         await hass.async_add_executor_job(cmd.call)
-                        await self._coordinator.async_refresh()
+                        await self._coordinator.async_refresh_after_command()
                         return
                     except ConnectionError as e:
                         raise HomeAssistantError(e)
@@ -143,7 +144,7 @@ class LightManagerAirBaseEntity(ABC):
                 cmd = commands[command_index]
                 _log_target(cmd, command_index)
                 await hass.async_add_executor_job(cmd.call)
-                await self._coordinator.async_refresh()
+                await self._coordinator.async_refresh_after_command()
                 return
             except IndexError as e:
                 # Keep going; we will raise a clearer error below if nothing matches
@@ -160,7 +161,7 @@ class LightManagerAirBaseEntity(ABC):
                     try:
                         _log_target(cmd, idx)
                         await hass.async_add_executor_job(cmd.call)
-                        await self._coordinator.async_refresh()
+                        await self._coordinator.async_refresh_after_command()
                         return
                     except ConnectionError as e:
                         raise HomeAssistantError(e)
@@ -192,3 +193,4 @@ class ToggleCommandMixin:
     async def async_toggle(self, **kwargs):
         """Toggle the entity."""
         await self._async_call_command(self.hass, command_name="toggle", command_index=self.COMMAND_TOGGLE)
+

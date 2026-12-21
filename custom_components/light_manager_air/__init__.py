@@ -43,7 +43,6 @@ from .const import (
 from .coordinator import LightManagerAirCoordinator, RADIO_SIGNAL_EVENT
 
 _LOGGER = logging.getLogger(__name__)
-_LOGGER.setLevel(logging.DEBUG)
 
 PLATFORMS = [
     Platform.LIGHT,
@@ -193,8 +192,13 @@ def _sync_summary_message(coordinator: LightManagerAirCoordinator, sync_stats: d
         lines.extend(_format_sync_list(removed_devices))
         lines.extend(["", "### Entfernte Entitäten"])
         lines.extend(_format_sync_list(removed_entities))
+    elif sync_stats.get("cleanup_skipped"):
+        lines.extend(["", "Bereinigung ausgesetzt: Die Konfiguration konnte nicht zuverlässig bestätigt werden. Bitte später erneut synchronisieren."])
     else:
         lines.extend(["", "Keine Änderungen gefunden. Alle Geräte entsprechen der aktuellen AirStudio-Konfiguration."])
+
+    if changed and sync_stats.get("cleanup_skipped"):
+        lines.extend(["", "Bereinigung ausgesetzt: Die Konfiguration konnte nicht zuverlässig bestätigt werden. Bitte später erneut synchronisieren."])
 
     lines.extend([
         "",
@@ -205,7 +209,7 @@ def _sync_summary_message(coordinator: LightManagerAirCoordinator, sync_stats: d
         f"**Marker:** {len(coordinator.markers)}",
         f"**Wetterkanäle:** {len(coordinator.weather_channels)}",
         "",
-        "Synchronisation erfolgreich abgeschlossen.",
+        "Synchronisation abgeschlossen; Bereinigung ausgesetzt." if sync_stats.get("cleanup_skipped") else "Synchronisation erfolgreich abgeschlossen.",
     ])
     return "\n".join(lines)
 
@@ -266,7 +270,7 @@ def _expected_entity_registry_keys(hass: HomeAssistant, coordinator: LightManage
         else:
             if channel.temperature != "":
                 expected.add(("sensor", f"{device_id}_temperature_{channel.channel_id}"))
-            if channel.humidity != "" and channel.humidity > 0:
+            if channel.humidity is not None and channel.humidity > 0:
                 expected.add(("sensor", f"{device_id}_humidity_{channel.channel_id}"))
 
     for zone in coordinator.zones:
@@ -345,7 +349,7 @@ def _expected_entity_labels(
         else:
             if channel.temperature != "":
                 labels[("sensor", f"{device_id}_temperature_{channel.channel_id}")] = f"Temperature {channel.channel_id}"
-            if channel.humidity != "" and channel.humidity > 0:
+            if channel.humidity is not None and channel.humidity > 0:
                 labels[("sensor", f"{device_id}_humidity_{channel.channel_id}")] = f"Humidity {channel.channel_id}"
 
     for zone in coordinator.zones:
@@ -492,6 +496,16 @@ async def _async_cleanup_removed_entities(
         # keeps the same zone/actuator based unique ID.
         if (entity_entry.domain, entity_entry.unique_id) in expected:
             continue
+        # A missing live sample does not prove that the configured sensor was removed.
+        dynamic_prefixes = {
+            "switch": (f"{coordinator.device_id}_marker_",),
+            "sensor": (f"{coordinator.device_id}_temperature_", f"{coordinator.device_id}_humidity_"),
+            "weather": (f"{coordinator.device_id}_weather_",),
+        }
+        if any(entity_entry.unique_id.startswith(prefix)
+               and entity_entry.unique_id[len(prefix):].isdigit()
+               for prefix in dynamic_prefixes.get(entity_entry.domain, ())):
+            continue
         device_name = None
         if entity_entry.device_id:
             device = dr.async_get(hass).async_get(entity_entry.device_id)
@@ -600,6 +614,9 @@ async def _async_cleanup_removed_devices(
         if lmair_identifiers & expected_identifiers:
             continue
 
+        if set(device.config_entries) != {entry.entry_id}:
+            continue
+
         has_entities = any(
             entity_entry.device_id == device.id
             for entity_entry in entity_registry.entities.values()
@@ -617,6 +634,22 @@ async def _async_cleanup_removed_devices(
             ", ".join(removed),
         )
     return removed
+
+async def _async_cleanup_if_confirmed(hass, entry, coordinator):
+    """Only clean the registry after a second matching configuration read."""
+    try:
+        confirmed = await hass.async_add_executor_job(
+            coordinator.light_manager.configuration_matches_fresh_snapshot
+        )
+    except ConnectionError as err:
+        _LOGGER.warning("Light Manager Air cleanup skipped: configuration check failed: %s", err)
+        confirmed = False
+    if not confirmed:
+        _LOGGER.warning("Light Manager Air cleanup skipped: configuration could not be confirmed")
+        return [], [], True
+    entities = await _async_cleanup_removed_entities(hass, entry, coordinator)
+    devices = await _async_cleanup_removed_devices(hass, entry, coordinator)
+    return entities, devices, False
 
 CONFIG_SCHEMA = vol.Schema(
     {
@@ -678,9 +711,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     added_devices = _added_device_labels_for_entry(hass, entry, lm_coordinator)
 
-    removed_entities = await _async_cleanup_removed_entities(hass, entry, lm_coordinator)
-    removed_devices = await _async_cleanup_removed_devices(hass, entry, lm_coordinator)
+    removed_entities, removed_devices, cleanup_skipped = await _async_cleanup_if_confirmed(
+        hass, entry, lm_coordinator
+    )
     sync_stats = {
+        "cleanup_skipped": cleanup_skipped,
         "added_entities": len(added_entities),
         "added_entities_list": added_entities,
         "added_devices": len(added_devices),
@@ -830,7 +865,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 if selected is None:
                     raise HomeAssistantError(f"Command not found for {zone_name}/{actuator_name}")
                 await hass.async_add_executor_job(selected.call)
-                await coordinator.async_refresh()
+                await coordinator.async_refresh_after_command()
                 return
         raise HomeAssistantError(f"Actuator '{zone_name}/{actuator_name}' not found")
 
@@ -838,7 +873,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coordinator = _get_service_coordinator(call.data.get(ATTR_ENTRY_ID))
         payload = call.data[ATTR_PAYLOAD]
         await hass.async_add_executor_job(coordinator.light_manager.send_raw_command, payload)
-        await coordinator.async_refresh()
+        await coordinator.async_refresh_after_command()
 
     async def _async_handle_export_xml_service(call):
         coordinator = _get_service_coordinator(call.data.get(ATTR_ENTRY_ID))
@@ -944,6 +979,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    lm_coordinator._start_enabled_update_handler(initial=True)
 
     return True
 
@@ -951,6 +987,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
+        await hass.data[DOMAIN][entry.entry_id].async_stop()
         hass.data[DOMAIN].pop(entry.entry_id)
         entries = hass.data[DOMAIN].get("entries", set())
         entries.discard(entry.entry_id)
@@ -961,3 +998,4 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     hass.services.async_remove(DOMAIN, service)
 
     return unload_ok
+

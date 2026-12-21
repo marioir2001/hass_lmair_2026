@@ -1,3 +1,15 @@
+## Unreleased — stability follow-up
+
+- Allow 3 seconds for control responses while keeping polling at 1 second; never replay a control POST after a read timeout. Add regression tests and document the uncertainty of delivery.
+
+- Serialize connector requests, prioritize queued commands over polling, preserve command order and reject control POST redirects; keep timeout conversion and safe retry behavior.
+- Reuse recent marker poll results in periodic health checks, avoid duplicate startup reads, and back off failing feature polls with bounded recovery delays.
+- Start periodic polling after successful setup; discard late results and drain polling requests on unload.
+- Validate HTTP status codes and JSON shapes; tolerate malformed weather fields, mixed radio line endings and empty codes, and preserve explicit endpoint ports/schemes.
+- Extend feature diagnostics, avoid logging command payloads and HTTP response bodies, and guard legacy hardware tests behind explicit opt-in.
+- Check a second configuration response before automatic registry cleanup and preserve entries when live marker or weather samples are missing; preserve shared devices.
+- Add offline regression tests for cleanup, transport and recovery. No release or Home Assistant deployment is included.
+
 ## 1.4.0-beta.4
 
 #### Added

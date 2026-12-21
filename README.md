@@ -77,8 +77,7 @@ Features:
 - One-click synchronization
 - Automatic discovery of new devices
 - Automatic discovery of new zones
-- Automatic removal of deleted devices
-- Automatic removal of deleted zones
+- Automatic removal of deleted devices and zones
 - Automatic entity type migration (e.g. Cover → Switch)
 - Stable entity IDs whenever possible
 
@@ -89,6 +88,7 @@ Features:
 - Learn Radio Signal button
 - YAML automation generator
 - Radio Event entity
+- Reception of `rfke` signals alongside the supported radio protocols
 
 ### Diagnostics
 
@@ -150,15 +150,19 @@ The Light Manager Air relies on polling for updates because it does not support 
 
 1. **Marker Updates**: Updates the status of markers (Default: `5000 ms`).
 2. **Radio Signals**: Checks for 433 MHz and 868 MHz signals (Default: `2000 ms`).
-3. **Weather Updates**: Retrieves weather data from connected weather stations (Default: `300000 ms`).
+3. **Weather Updates**: Retrieves weather data from connected weather stations (Default: `30000 ms`).
 
-You can customize these intervals to suit your needs or disable polling entirely if not required:
+You can customize these intervals or disable each periodic update independently. The integration also performs a periodic connection check using marker data, even when marker updates are disabled. A recent, not-yet-consumed marker polling result is reused by the periodic health check; an acknowledged explicit command still requests fresh marker data. After initial setup, marker and weather timers do not immediately repeat successful startup reads.
 
 1. Navigate to **Settings** → **Devices & Services**.
 2. Locate the Light Manager Air integration and click **Options**.
 3. Set your desired intervals or disable polling by clearing the checkbox.
 
 ⚠️ **Warning**: Short intervals improve response times but may impact performance. Use default settings as a starting point and adjust based on your system's capabilities.
+
+Control POST requests now allow 3 seconds for an HTTP response by default, while polling retains its 1-second timeout. An explicit timeout still takes precedence. A ReadTimeout does not prove that the actuator failed to receive the command; it is not replayed automatically. The longer timeout is a mitigation for slow responses, not a fix for network outages.
+
+HTTP requests made by a single connector are serialized. Pending control commands take precedence over queued polling requests and retain their arrival order. A request already in progress cannot be interrupted. A successful HTTP acknowledgement does not prove that the physical actuator moved. A control POST is retried only on a connection timeout before delivery, and redirects are not followed. Following two consecutive failed feature polls, polling backs off exponentially, up to 30 seconds for radio and 120 seconds for marker/weather polling (or the configured interval if longer), and resumes the normal interval after recovery. Radio traffic during an outage or backoff may be missed; protocol events are not deduplicated.
 
 ---
 
@@ -186,12 +190,13 @@ The integration compares the current Light Manager Air configuration with the ex
 - ✅ Detects newly created zones
 - ✅ Detects newly created actuators
 - ✅ Detects newly created scenes
-- ✅ Removes deleted zones
-- ✅ Removes deleted actuators
+- ✅ Removes deleted zones and actuators
 - ✅ Detects entity type changes (for example Cover → Switch)
 - ✅ Keeps existing entity IDs whenever possible
 
 After the synchronization has finished, a notification summarizes the result.
+
+Before removing registry entries, the integration checks that two independently read configurations match and contain at least one structurally plausible zone. If the check fails, cleanup is skipped and reported; synchronize again later. Missing live marker or weather samples are not treated as proof of deletion, so their obsolete entities require manual removal. Shared device registry entries are preserved. An entirely empty configuration also requires manual cleanup. Two matching responses reduce the risk from transient errors but cannot prove that the Air returned a complete configuration.
 
 > **Note:** The Light Manager Air does not automatically notify Home Assistant when its configuration changes. Therefore, synchronization must be started manually after making changes in AirStudio.
 
@@ -281,7 +286,7 @@ Every received radio signal is also exposed as a Home Assistant event:
 event.radio_signal
 ```
 
-This allows automations to react instantly to received RF commands.
+This allows automations to react to received RF commands. Repeated radio telegrams may produce repeated events; account for this in automations when needed.
 
 Example:
 
@@ -319,6 +324,10 @@ Available diagnostics:
 - Number of Devices
 - Number of Scenes
 - Number of Markers
+
+The connection status entity includes `last_successful_check`, `failed_checks`, `consecutive_failed_checks`, and per-feature `polling` details for radio, markers, and weather. Polling details include attempt, success and failure counts, the most recent success and failure, the failure type, the result count, skipped overlaps, skipped backoff ticks, consecutive poll failures and discarded results from stopped timers. Counters accumulate during the integration's current run; a previous failure does not necessarily mean that the connection is currently down. Timestamps are in UTC.
+
+Following a successful connection, the health check reports the device offline after three consecutive failed checks and returns online when a check succeeds. A failed individual feature update is recorded separately and can recover independently. HTTP failures report the status code rather than the response body. Direct HTTP connections preserve explicitly configured schemes and ports and do not require a default route for discovery.
 
 Additionally, the currently processed XML configuration can be exported directly from Home Assistant for troubleshooting purposes.
 
@@ -428,3 +437,8 @@ light_manager_air:
 
 The complete release history is available in the
 [CHANGELOG](CHANGELOG.md).
+
+
+### Offline regression tests
+
+Install the development dependencies and run `python -m pytest tests`. The legacy hardware tests are skipped unless explicitly enabled by setting `LMAIR_RUN_HARDWARE_TESTS=1`; those tests can send physical actuator commands and must only be run with an authorized, isolated test device. Alternatively, with Python and `requests` available, run `python tests/run_offline.py` to execute the offline regression tests without pytest. This runner always disables the hardware tests. The isolated tests use mocked HTTP requests and Home Assistant stubs, not a live Home Assistant instance.

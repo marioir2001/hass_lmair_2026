@@ -7,6 +7,7 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.const import CONF_HOST, CONF_USERNAME, CONF_PASSWORD
 from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig
 from packaging import version
@@ -63,7 +64,7 @@ class LightManagerAirConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             # Continue with an empty options list
 
         if user_input:
-            _LOGGER.debug(f"Processing user input: {user_input}")
+            _LOGGER.debug("Processing connection settings")
             try:
                 host = user_input.get(CONF_HOST, "").strip()
                 username = user_input.get(CONF_USERNAME, "")
@@ -101,16 +102,20 @@ class LightManagerAirConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                                 return self.async_create_entry(
                                     title=lm.mac_address,
                                     data={
-                                        CONF_HOST: lm.host, 
+                                        CONF_HOST: host,
                                         CONF_USERNAME: lm.username, 
                                         CONF_PASSWORD: lm.password
                                     },
                                     options={CONF_ENABLE_RADIO_BUS: True}
                                 )
+                            except AbortFlow:
+                                raise
                             except Exception as entry_err:
                                 _LOGGER.error(f"Error creating entry: {entry_err}")
                                 _LOGGER.debug(f"Entry creation error details: {traceback.format_exc()}")
                                 flow_error = {"base": "entry_error"}
+                    except AbortFlow:
+                        raise
                     except ConnectionError as conn_err:
                         _LOGGER.error(f"Connection error: {conn_err}")
                         flow_error = {"base": "cannot_connect"}
@@ -118,6 +123,8 @@ class LightManagerAirConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         _LOGGER.error(f"Setup error: {setup_err}")
                         _LOGGER.debug(f"Setup error details: {traceback.format_exc()}")
                         flow_error = {"base": "unknown"}
+            except AbortFlow:
+                raise
             except Exception as process_err:
                 _LOGGER.error(f"Error processing user input: {process_err}")
                 _LOGGER.debug(f"Processing error details: {traceback.format_exc()}")
@@ -215,7 +222,7 @@ class LightManagerAirOptionsFlow(config_entries.OptionsFlow):
                         vol.Required(
                             CONF_RADIO_POLLING_INTERVAL,
                             default=current_radio_interval,
-                        ): vol.Coerce(int),
+                        ): vol.All(vol.Coerce(int), vol.Range(min=1)),
                         vol.Required(
                             CONF_ENABLE_MARKER_UPDATES,
                             default=current_marker_updates,
@@ -223,7 +230,7 @@ class LightManagerAirOptionsFlow(config_entries.OptionsFlow):
                         vol.Required(
                             CONF_MARKER_UPDATE_INTERVAL,
                             default=current_marker_interval,
-                        ): vol.Coerce(int),
+                        ): vol.All(vol.Coerce(int), vol.Range(min=1)),
                         vol.Required(
                             CONF_ENABLE_WEATHER_UPDATES,
                             default=current_weather_updates,
@@ -231,7 +238,7 @@ class LightManagerAirOptionsFlow(config_entries.OptionsFlow):
                         vol.Required(
                             CONF_WEATHER_UPDATE_INTERVAL,
                             default=current_weather_interval,
-                        ): vol.Coerce(int)
+                        ): vol.All(vol.Coerce(int), vol.Range(min=1))
                     }
                 ),
                 # Pass a properly typed None for the errors parameter

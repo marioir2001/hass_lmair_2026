@@ -48,9 +48,9 @@ class LightManagerAirRadioEvent(EventEntity):
 
     async def async_added_to_hass(self) -> None:
         """Register callbacks."""
-        self.hass.bus.async_listen(
-            RADIO_SIGNAL_EVENT,
-            self._handle_event
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.hass.bus.async_listen(RADIO_SIGNAL_EVENT, self._handle_event)
         )
 
 
@@ -70,3 +70,4 @@ class LightManagerAirRadioEvent(EventEntity):
         )
 
         self.async_write_ha_state()
+

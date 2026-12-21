@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
+from collections import deque
+from contextlib import contextmanager
 from html import unescape
 import socket
 import xml.etree.ElementTree as ET
+from threading import Condition
 from time import time
 from typing import List, Optional
 from urllib.parse import urlparse, parse_qsl
@@ -19,8 +23,9 @@ _LOGGER = logging.getLogger(__name__)
 class _LMConnector:
     """Handles the connection to the Light Manager, including discovery and code polling."""
     DEFAULT_TIMEOUT = 1000
+    CONTROL_TIMEOUT = 3000
     COMMAND_KEY = "cmd"
-    RECEIVE_IDENTIFIERS = ["rfhm,", "rfit,", "rffs,", "fske,"]  # List of valid identifiers
+    RECEIVE_IDENTIFIERS = ["rfhm,", "rfit,", "rffs,", "fske,", "rfke,"]  # List of valid identifiers
     DISCOVER_MESSAGE = "D"
     POLL_ENDPOINT = "/poll.htm"
 
@@ -32,9 +37,39 @@ class _LMConnector:
         :param adapter_ip: IP of the desired network adapter
         """
         self._lm_url = url
-        self._adapter_ip: str = adapter_ip or self._get_default_adapter_ip()
+        self._adapter_ip: str | None = adapter_ip
         self._username: str = username
         self._password: str = password
+        self._request_condition = Condition()
+        self._request_active = False
+        self._command_queue = deque()
+        self._read_queue = deque()
+
+    @contextmanager
+    def _request_slot(self, is_command: bool):
+        """Serialize requests, allowing queued commands to pass queued reads."""
+        ticket = object()
+        queue = self._command_queue if is_command else self._read_queue
+        with self._request_condition:
+            queue.append(ticket)
+            try:
+                self._request_condition.wait_for(
+                    lambda: not self._request_active
+                    and queue[0] is ticket
+                    and (is_command or not self._command_queue)
+                )
+            except BaseException:
+                queue.remove(ticket)
+                self._request_condition.notify_all()
+                raise
+            queue.popleft()
+            self._request_active = True
+        try:
+            yield
+        finally:
+            with self._request_condition:
+                self._request_active = False
+                self._request_condition.notify_all()
 
     def receive_radio_signals(self, timeout: int = None) -> list[dict[str, str]]:
         """Call the /poll.htm endpoint and returns any radio codes found.
@@ -45,18 +80,26 @@ class _LMConnector:
 
         response = self.send(self.POLL_ENDPOINT, check_response=False, timeout=timeout)
 
+        if response.status_code not in (200, 204):
+            raise ConnectionError(f"Radio polling failed with HTTP {response.status_code}")
+
         if response.status_code == 200:
             data = response.text.strip()
             if data:
-                for line in data.split('\r'):
+                for line in data.splitlines():
                     line = line.strip()
                     if not line:
                         continue
 
+                    # Log only bounded protocol-like lines, and only at DEBUG level.
+                    if re.fullmatch(r"[A-Za-z0-9_,+.: -]{1,160}", line):
+                        _LOGGER.debug("Radio polling response: %s", line)
+
                     for identifier in self.RECEIVE_IDENTIFIERS:
                         if line.startswith(identifier):
                             signal = line.split(",")
-                            signals.append({"signal_type": signal[0], "signal_code": signal[1]})
+                            if signal[1].strip():
+                                signals.append({"signal_type": signal[0], "signal_code": signal[1]})
                             break
 
         return signals
@@ -125,23 +168,42 @@ class _LMConnector:
         if self._username or self._password:
             auth = (self._username, self._password)
 
-        timeout = (timeout or _LMConnector.DEFAULT_TIMEOUT) / 1000
+        is_command = cmd is not None
+        # The Air can acknowledge a control request more slowly than a poll.
+        # A read timeout after POST is ambiguous and must never replay it.
+        default_timeout = self.CONTROL_TIMEOUT if is_command else self.DEFAULT_TIMEOUT
+        timeout_seconds = (timeout or default_timeout) / 1000
 
-        try:
-            if not cmd:
-                response = requests.get(self._lm_url + path, auth=auth, timeout=timeout)
-            else:
-                response = requests.post(self._lm_url + path, data=cmd, auth=auth, timeout=timeout)
-        except Exception as e:
-            if retry:
-                return self.send(path, cmd, False, check_response, timeout)
-            raise ConnectionError("No answer from light manager air") from e
+        # A request already in progress cannot be interrupted. Pending commands
+        # take precedence over reads and retain their relative order.
+        with self._request_slot(is_command):
+            for attempt in range(2 if retry else 1):
+                try:
+                    if is_command:
+                        # Redirects (307/308) could repeat a physical command.
+                        response = requests.post(
+                            self._lm_url + path, data=cmd, auth=auth,
+                            timeout=timeout_seconds, allow_redirects=False,
+                        )
+                    else:
+                        response = requests.get(
+                            self._lm_url + path, auth=auth, timeout=timeout_seconds,
+                        )
+                    break
+                except requests.exceptions.RequestException as err:
+                    if retry and attempt == 0 and (
+                        not is_command or isinstance(err, requests.exceptions.ConnectTimeout)
+                    ):
+                        continue
+                    raise ConnectionError(
+                        f"No answer from light manager air ({type(err).__name__})"
+                    ) from err
 
         if response.status_code == 401:
             raise ConnectionError("Wrong username or password!")
 
-        if check_response and response.reason != "OK":
-            raise ConnectionError(f"Request was not successful! ({response.content.decode()})")
+        if check_response and not 200 <= response.status_code < 300:
+            raise ConnectionError(f"Request was not successful! (HTTP {response.status_code})")
 
         return response
 
@@ -168,7 +230,10 @@ class _LMConnector:
         """Loads the params from the Light Manager."""
         param_json = self.send("/params.json")
         try:
-            return json.loads(param_json.content.decode())
+            params = json.loads(param_json.content.decode())
+            if not isinstance(params, dict):
+                raise ValueError("Expected a JSON object")
+            return params
         except Exception as e:
             raise ConnectionError("Unable to load params") from e
 
@@ -179,14 +244,20 @@ class _LMConnector:
         """
         weather_response = self.send("/weather.json")
         try:
-            return json.loads(weather_response.content.decode())
+            weather = json.loads(weather_response.content.decode())
+            if not isinstance(weather, dict):
+                raise ValueError("Expected a JSON object")
+            return weather
         except Exception as e:
             raise ConnectionError("Unable to load weather") from e
 
     def load_marker_states(self) -> str:
         """Updates the marker states from params.json."""
         params = self.load_params()
-        return params.get("marker state", "")
+        states = params.get("marker state", "")
+        if not isinstance(states, str):
+            raise ConnectionError("Invalid marker state in params.json")
+        return states
 
     def load_marker_names(self) -> dict[int, str]:
         """Load marker names from the local Light Manager WebIF.
@@ -331,9 +402,17 @@ class LMCommand(_LMFixture):
         else:
             cmd_dict = dict(self._cmd)
 
-        _LOGGER.debug("LMCommand '%s': sending %s", self._name, cmd_dict)
-        
-        self._connector.send("/control", cmd=cmd_dict, retry=True)
+        _LOGGER.debug("Sending Light Manager command: %s", self._name)
+        try:
+            self._connector.send("/control", cmd=cmd_dict, retry=True)
+        except ConnectionError as err:
+            _LOGGER.warning(
+                "Light Manager command failed: %s (%s)",
+                self._name,
+                type(err.__cause__ or err).__name__,
+            )
+            raise
+        _LOGGER.debug("Light Manager acknowledged command: %s", self._name)
 
 
 class LMActuator(_LMCommandContainer):
@@ -406,7 +485,18 @@ class LMWeatherChannel(_LMFixture):
         self._wind_direction = data.get("direction")
         self._rain = data.get("rain")
         self._weather_id = data.get("weather id")
-        self._weather_id = int(self._weather_id) if self._weather_id else None
+        self._weather_id = self._number(self._weather_id, int)
+
+    @staticmethod
+    def _number(value, convert):
+        """Return a finite numeric value or None for absent/invalid data."""
+        if isinstance(value, bool):
+            return None
+        try:
+            number = convert(value)
+            return number if math.isfinite(number) else None
+        except (TypeError, ValueError, OverflowError):
+            return None
 
     @property
     def channel_id(self) -> int:
@@ -416,27 +506,27 @@ class LMWeatherChannel(_LMFixture):
     @property
     def temperature(self) -> Optional[float]:
         """Return the temperature in °C."""
-        return float(self._temperature) if self._temperature else None
+        return self._number(self._temperature, float)
 
     @property
     def humidity(self) -> Optional[int]:
         """Return the humidity in %."""
-        return int(self._humidity) if self._humidity else None
+        return self._number(self._humidity, int)
 
     @property
     def wind_speed(self) -> Optional[float]:
         """Return the wind speed in km/h."""
-        return float(self._wind_speed) if self._wind_speed else None
+        return self._number(self._wind_speed, float)
 
     @property
     def wind_direction(self) -> Optional[int]:
         """Return the wind direction in degrees."""
-        return int(self._wind_direction) if self._wind_direction else None
+        return self._number(self._wind_direction, int)
 
     @property
     def rain(self) -> Optional[float]:
         """Return the rain amount in mm."""
-        return float(self._rain) if self._rain else None
+        return self._number(self._rain, float)
 
     @property
     def weather_id(self) -> Optional[int]:
@@ -492,13 +582,20 @@ class LMAir(_LMFixture):
         if not url:
             raise ValueError("URL must be given.")
 
-        if not url.startswith("http"):
+        if "://" not in url:
             url = "http://" + url
 
         parsed_url = urlparse(url)
 
-        self._lm_hostname = str(parsed_url.hostname)
-        self._lm_url = parsed_url.scheme + "://" + self._lm_hostname
+        if parsed_url.scheme not in ("http", "https") or not parsed_url.hostname:
+            raise ValueError("Invalid Light Manager Air URL")
+        if parsed_url.username is not None or parsed_url.password is not None:
+            raise ValueError("Use the separate username and password fields")
+        self._lm_hostname = parsed_url.hostname
+        authority = f"[{self._lm_hostname}]" if ":" in self._lm_hostname else self._lm_hostname
+        if parsed_url.port is not None:
+            authority += f":{parsed_url.port}"
+        self._lm_url = f"{parsed_url.scheme}://{authority}"
         self._username = username
         self._password = password
         self._connector = _LMConnector(self._lm_url, self._username, self._password, adapter_ip=adapter_ip)
@@ -507,9 +604,12 @@ class LMAir(_LMFixture):
 
         # Load initial params
         params = self._connector.load_params()
-        self._mac_address = params["mac addr"]
-        self._fw_version = params["firmware ver"]
-        self._ssid = params["ssid"]
+        self._mac_address = params.get("mac addr")
+        self._fw_version = params.get("firmware ver")
+        self._ssid = params.get("ssid", "")
+        if not all(isinstance(value, str) and value.strip()
+                   for value in (self._mac_address, self._fw_version)):
+            raise ConnectionError("Incomplete Light Manager Air identity in params.json")
 
     @property
     def username(self):
@@ -538,6 +638,11 @@ class LMAir(_LMFixture):
         :return: Host of the Light Manager.
         """
         return self._lm_hostname
+
+    @property
+    def url(self) -> str:
+        """Return the endpoint including its scheme and any explicit port."""
+        return self._lm_url
 
     @property
     def fw_version(self):
@@ -626,6 +731,17 @@ class LMAir(_LMFixture):
         scenes = [LMCommand(self._connector, config=scene) for scene in self._config.findall("./lightscenes/scene")]
         return zones, scenes
 
+    def configuration_matches_fresh_snapshot(self) -> bool:
+        """Require matching independent, structurally plausible XML before cleanup."""
+        current = self._config
+        if current is None:
+            return False
+        zones = current.findall("./zone")
+        if not zones or any(not zone.findtext("./zonename") or zone.find("./actuators") is None for zone in zones):
+            return False
+        fresh = self._connector.load_config()
+        return ET.tostring(current, encoding="utf-8") == ET.tostring(fresh, encoding="utf-8")
+
     def load_marker_names(self, force_reload: bool = False) -> dict[int, str]:
         """Return cached marker names, refreshing them from the WebIF when requested.
 
@@ -679,15 +795,13 @@ class LMAir(_LMFixture):
         weather_data = self._connector.load_weather()
 
         channels = []
-        # Get all channel keys from the data
-        channel_keys = [key for key in weather_data.keys() if key.startswith("channel")]
-
-        for channel_key in channel_keys:
-            channel_data = weather_data[channel_key]
-            # Only add channels that have a non-empty temperature value
-            if channel_data.get("temperature") and channel_data["temperature"].strip():
-                channel_id = int(channel_key.replace("channel", ""))
-                channels.append(LMWeatherChannel(channel_id, channel_data))
+        for key, data in weather_data.items():
+            match = re.fullmatch(r"channel(\d+)", key)
+            if not match or not isinstance(data, dict):
+                continue
+            channel = LMWeatherChannel(int(match.group(1)), data)
+            if channel.temperature is not None:
+                channels.append(channel)
 
         return channels
 
@@ -697,3 +811,4 @@ class LMAir(_LMFixture):
         :param command: Command to send (e.g., 'typ,it,did,0996,aid,215,acmd,0,seq,6').
         """
         LMCommand(self._connector, name="custom_command", cmd=command).call()
+
