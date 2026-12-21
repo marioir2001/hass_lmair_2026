@@ -16,7 +16,7 @@ Since 2026 it has been actively maintained and significantly extended by **Mario
 New features include:
 
 - Smart Synchronization
-- Automatic Cleanup
+- Safe synchronization
 - XML Export
 - Diagnostics
 - Radio Learning Mode
@@ -30,7 +30,7 @@ This project is an actively maintained fork of the original Light Manager Air in
 Compared to the original project, it provides many additional features, including:
 
 - Smart Synchronization
-- Automatic Cleanup
+- Safe synchronization
 - XML Export
 - Diagnostics
 - Radio Learning
@@ -77,9 +77,7 @@ Features:
 - One-click synchronization
 - Automatic discovery of new devices
 - Automatic discovery of new zones
-- Automatic removal of deleted devices
-- Automatic removal of deleted zones
-- Automatic entity type migration (e.g. Cover → Switch)
+- Existing registry entries are preserved when configurations may be incomplete
 - Stable entity IDs whenever possible
 
 ### Radio Support
@@ -89,6 +87,7 @@ Features:
 - Learn Radio Signal button
 - YAML automation generator
 - Radio Event entity
+- Reception of `rfke` signals alongside the supported radio protocols
 
 ### Diagnostics
 
@@ -150,9 +149,9 @@ The Light Manager Air relies on polling for updates because it does not support 
 
 1. **Marker Updates**: Updates the status of markers (Default: `5000 ms`).
 2. **Radio Signals**: Checks for 433 MHz and 868 MHz signals (Default: `2000 ms`).
-3. **Weather Updates**: Retrieves weather data from connected weather stations (Default: `300000 ms`).
+3. **Weather Updates**: Retrieves weather data from connected weather stations (Default: `30000 ms`).
 
-You can customize these intervals to suit your needs or disable polling entirely if not required:
+You can customize these intervals or disable each periodic update independently. The integration also performs a periodic connection check using marker data, even when marker updates are disabled:
 
 1. Navigate to **Settings** → **Devices & Services**.
 2. Locate the Light Manager Air integration and click **Options**.
@@ -186,12 +185,10 @@ The integration compares the current Light Manager Air configuration with the ex
 - ✅ Detects newly created zones
 - ✅ Detects newly created actuators
 - ✅ Detects newly created scenes
-- ✅ Removes deleted zones
-- ✅ Removes deleted actuators
-- ✅ Detects entity type changes (for example Cover → Switch)
+- ✅ Preserves existing device and entity registry entries
 - ✅ Keeps existing entity IDs whenever possible
 
-After the synchronization has finished, a notification summarizes the result.
+After the synchronization has finished, a notification summarizes the result. To prevent accidental deletion when the Air returns an incomplete configuration, removed devices and entities are not automatically deleted from the Home Assistant registries. Review obsolete entries manually; a type change may also leave an old entry behind.
 
 > **Note:** The Light Manager Air does not automatically notify Home Assistant when its configuration changes. Therefore, synchronization must be started manually after making changes in AirStudio.
 
@@ -281,7 +278,7 @@ Every received radio signal is also exposed as a Home Assistant event:
 event.radio_signal
 ```
 
-This allows automations to react instantly to received RF commands.
+This allows automations to react to received RF commands. Repeated radio telegrams may produce repeated events; account for this in automations when needed.
 
 Example:
 
@@ -319,6 +316,10 @@ Available diagnostics:
 - Number of Devices
 - Number of Scenes
 - Number of Markers
+
+The connection status entity includes `last_successful_check`, `failed_checks`, `consecutive_failed_checks`, and per-feature `polling` details for radio, markers, and weather. Polling details include attempt, success and failure counts, the most recent success and failure, the failure type, the result count, and skipped overlaps. Counters accumulate during the integration's current run; a previous failure does not necessarily mean that the connection is currently down. Timestamps are in UTC.
+
+Following a successful connection, the health check reports the device offline after three consecutive failed checks and returns online when a check succeeds. A failed individual feature update is recorded separately and can recover independently.
 
 Additionally, the currently processed XML configuration can be exported directly from Home Assistant for troubleshooting purposes.
 
