@@ -16,7 +16,7 @@ Since 2026 it has been actively maintained and significantly extended by **Mario
 New features include:
 
 - Smart Synchronization
-- Safe synchronization
+- Automatic Cleanup
 - XML Export
 - Diagnostics
 - Radio Learning Mode
@@ -30,7 +30,7 @@ This project is an actively maintained fork of the original Light Manager Air in
 Compared to the original project, it provides many additional features, including:
 
 - Smart Synchronization
-- Safe synchronization
+- Automatic Cleanup
 - XML Export
 - Diagnostics
 - Radio Learning
@@ -77,7 +77,8 @@ Features:
 - One-click synchronization
 - Automatic discovery of new devices
 - Automatic discovery of new zones
-- Existing registry entries are preserved when configurations may be incomplete
+- Automatic removal of deleted devices and zones
+- Automatic entity type migration (e.g. Cover → Switch)
 - Stable entity IDs whenever possible
 
 ### Radio Support
@@ -185,10 +186,11 @@ The integration compares the current Light Manager Air configuration with the ex
 - ✅ Detects newly created zones
 - ✅ Detects newly created actuators
 - ✅ Detects newly created scenes
-- ✅ Preserves existing device and entity registry entries
+- ✅ Removes deleted zones and actuators
+- ✅ Detects entity type changes (for example Cover → Switch)
 - ✅ Keeps existing entity IDs whenever possible
 
-After the synchronization has finished, a notification summarizes the result. To prevent accidental deletion when the Air returns an incomplete configuration, removed devices and entities are not automatically deleted from the Home Assistant registries. Review obsolete entries manually; a type change may also leave an old entry behind.
+After the synchronization has finished, a notification summarizes the result.
 
 > **Note:** The Light Manager Air does not automatically notify Home Assistant when its configuration changes. Therefore, synchronization must be started manually after making changes in AirStudio.
 
