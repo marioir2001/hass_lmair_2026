@@ -1,12 +1,38 @@
 import ast
+import asyncio
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
-root = Path(__file__).resolve().parents[1] / 'custom_components' / 'light_manager_air'
+root = Path(__file__).resolve().parents[1] / "custom_components" / "light_manager_air"
 
 
-def test_setup_does_not_remove_registry_entries_on_partial_configuration():
-    tree = ast.parse((root / '__init__.py').read_text())
-    setup = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name == 'async_setup_entry')
-    calls = {node.func.id for node in ast.walk(setup) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
-    assert '_async_cleanup_removed_entities' not in calls
-    assert '_async_cleanup_removed_devices' not in calls
+def test_cleanup_removes_stale_entities_only_from_this_entry():
+    tree = ast.parse((root / "__init__.py").read_text())
+    fn = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_async_cleanup_removed_entities")
+    fn.returns = None
+    for arg in fn.args.args:
+        arg.annotation = None
+    def entity(uid, config_entry="entry", platform="light_manager_air"):
+        return SimpleNamespace(config_entry_id=config_entry, platform=platform, unique_id=uid,
+                               domain="cover", entity_id="cover." + uid, device_id=None,
+                               name=uid, original_name=uid)
+    registry = SimpleNamespace(entities={x.unique_id: x for x in [
+        entity("retained"), entity("removed"), entity("other", config_entry="other"),
+        entity("foreign", platform="other"),
+    ]}, async_remove=Mock())
+    ns = {"_expected_entity_registry_keys": lambda hass, coordinator: {("cover", "retained")},
+          "er": SimpleNamespace(async_get=lambda hass: registry), "DOMAIN": "light_manager_air",
+          "_LOGGER": Mock()}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<cleanup>", "exec"), ns)
+    removed = asyncio.run(ns["_async_cleanup_removed_entities"](
+        object(), SimpleNamespace(entry_id="entry"), object()))
+    assert removed == ["removed"]
+    registry.async_remove.assert_called_once_with("cover.removed")
+
+
+def test_cleanup_is_called_on_setup():
+    tree = ast.parse((root / "__init__.py").read_text())
+    setup = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "async_setup_entry")
+    calls = {n.func.id for n in ast.walk(setup) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    assert {"_async_cleanup_removed_entities", "_async_cleanup_removed_devices"} <= calls
