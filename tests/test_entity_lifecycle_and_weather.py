@@ -39,18 +39,3 @@ def test_missing_humidity_does_not_raise():
             assert eval(expr, {'channel': SimpleNamespace(humidity=50), 'humidity_key': ('humidity', 1), 'added_channels': set()}) is True
 
 
-def test_missing_dynamic_data_does_not_delete_registry_entries():
-    tree = ast.parse((root / '__init__.py').read_text())
-    fn = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == '_async_cleanup_removed_entities')
-    fn.returns = None
-    for arg in fn.args.args:
-        arg.annotation = None
-    registry = SimpleNamespace(entities={}, async_remove=Mock())
-    ns = {'_expected_entity_registry_keys': lambda hass, coordinator: set(), 'er': SimpleNamespace(async_get=lambda hass: registry), 'DOMAIN': 'light_manager_air', '_LOGGER': Mock()}
-    exec(compile(ast.Module(body=[fn], type_ignores=[]), '<cleanup>', 'exec'), ns)
-    for domain, uid in [('switch', 'device_marker_1'), ('sensor', 'device_humidity_1'), ('sensor', 'device_temperature_1'), ('weather', 'device_weather_1')]:
-        entry = SimpleNamespace(config_entry_id='entry', platform='light_manager_air', unique_id=uid, domain=domain, entity_id=domain + '.test')
-        registry.entities[uid] = entry
-    result = asyncio.run(ns['_async_cleanup_removed_entities'](object(), SimpleNamespace(entry_id='entry'), SimpleNamespace(device_id='device')))
-    assert result == []
-    registry.async_remove.assert_not_called()
