@@ -25,4 +25,4 @@ def test_retry_preserves_default_timeout():
     response = Mock(status_code=200, reason="OK")
     with patch.object(lmair.requests, "post", side_effect=[requests.exceptions.ConnectTimeout(), response]) as post:
         connector.send("/control", cmd={"cmd": "x"}, retry=True)
-    assert [call.kwargs["timeout"] for call in post.call_args_list] == [1, 1]
+    assert [call.kwargs["timeout"] for call in post.call_args_list] == [3, 3]

@@ -23,6 +23,7 @@ _LOGGER = logging.getLogger(__name__)
 class _LMConnector:
     """Handles the connection to the Light Manager, including discovery and code polling."""
     DEFAULT_TIMEOUT = 1000
+    CONTROL_TIMEOUT = 3000
     COMMAND_KEY = "cmd"
     RECEIVE_IDENTIFIERS = ["rfhm,", "rfit,", "rffs,", "fske,", "rfke,"]  # List of valid identifiers
     DISCOVER_MESSAGE = "D"
@@ -167,8 +168,11 @@ class _LMConnector:
         if self._username or self._password:
             auth = (self._username, self._password)
 
-        timeout_seconds = (timeout or _LMConnector.DEFAULT_TIMEOUT) / 1000
         is_command = cmd is not None
+        # The Air can acknowledge a control request more slowly than a poll.
+        # A read timeout after POST is ambiguous and must never replay it.
+        default_timeout = self.CONTROL_TIMEOUT if is_command else self.DEFAULT_TIMEOUT
+        timeout_seconds = (timeout or default_timeout) / 1000
 
         # A request already in progress cannot be interrupted. Pending commands
         # take precedence over reads and retain their relative order.

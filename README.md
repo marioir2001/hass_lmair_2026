@@ -160,6 +160,8 @@ You can customize these intervals or disable each periodic update independently.
 
 ⚠️ **Warning**: Short intervals improve response times but may impact performance. Use default settings as a starting point and adjust based on your system's capabilities.
 
+Control POST requests now allow 3 seconds for an HTTP response by default, while polling retains its 1-second timeout. An explicit timeout still takes precedence. A ReadTimeout does not prove that the actuator failed to receive the command; it is not replayed automatically. The longer timeout is a mitigation for slow responses, not a fix for network outages.
+
 HTTP requests made by a single connector are serialized. Pending control commands take precedence over queued polling requests and retain their arrival order. A request already in progress cannot be interrupted. A successful HTTP acknowledgement does not prove that the physical actuator moved. A control POST is retried only on a connection timeout before delivery, and redirects are not followed. Following two consecutive failed feature polls, polling backs off exponentially, up to 30 seconds for radio and 120 seconds for marker/weather polling (or the configured interval if longer), and resumes the normal interval after recovery. Radio traffic during an outage or backoff may be missed; protocol events are not deduplicated.
 
 ---

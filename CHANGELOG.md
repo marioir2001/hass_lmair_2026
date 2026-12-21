@@ -1,5 +1,7 @@
 ## Unreleased — stability follow-up
 
+- Allow 3 seconds for control responses while keeping polling at 1 second; never replay a control POST after a read timeout. Add regression tests and document the uncertainty of delivery.
+
 - Serialize connector requests, prioritize queued commands over polling, preserve command order and reject control POST redirects; keep timeout conversion and safe retry behavior.
 - Reuse recent marker poll results in periodic health checks, avoid duplicate startup reads, and back off failing feature polls with bounded recovery delays.
 - Start periodic polling after successful setup; discard late results and drain polling requests on unload.

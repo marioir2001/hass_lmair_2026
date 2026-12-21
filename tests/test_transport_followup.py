@@ -59,6 +59,31 @@ def test_same_connector_serializes_requests_and_prioritizes_commands_fifo():
     assert calls == ["poll.htm", "open", "stop", "params.json"]
 
 
+def test_control_timeout_is_longer_than_poll_and_override_is_respected():
+    c = connector()
+    with patch.object(lmair.requests, "post", return_value=Mock(status_code=200)) as post, patch.object(
+        lmair.requests, "get", return_value=Mock(status_code=200)
+    ) as get:
+        c.send("/control", {"cmd": "up"})
+        assert post.call_args.kwargs["timeout"] == 3.0
+        c.send("/params.json")
+        assert get.call_args.kwargs["timeout"] == 1.0
+        c.send("/control", {"cmd": "up"}, timeout=4500)
+        assert post.call_args.kwargs["timeout"] == 4.5
+
+
+def test_read_timeout_never_replays_control_command():
+    c = connector()
+    with patch.object(lmair.requests, "post", side_effect=requests.exceptions.ReadTimeout()) as post:
+        try:
+            c.send("/control", {"cmd": "up"}, retry=True)
+        except ConnectionError as err:
+            assert "ReadTimeout" in str(err)
+        else:
+            raise AssertionError("Expected read timeout")
+    post.assert_called_once()
+
+
 def test_request_slot_is_released_after_timeout():
     c = connector()
     with patch.object(lmair.requests, "post", side_effect=requests.exceptions.ReadTimeout()), patch.object(
